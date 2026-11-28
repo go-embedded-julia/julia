@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"maps"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -24,6 +24,14 @@ func cachedShows() map[string]int {
 		}
 	}
 	return out
+}
+
+// settleCaches collects what nothing holds, so that the weak type caches hold
+// only types something does.
+func settleCaches() {
+	for i := 0; i < 4; i++ {
+		runtime.GC()
+	}
 }
 
 // showsAdded is what b has more of than a.
@@ -53,13 +61,10 @@ func TestImageLoadRefusedLeavesCachedTypesIntact(t *testing.T) {
 		t.Fatal(err)
 	}
 	vmGrowth() // what a VM's creation makes only the first time is made
-	before := cachedShows()
-	New()
-	made := showsAdded(before, cachedShows())
-	if len(made) == 0 {
-		t.Fatal("a VM's creation adds no type to the caches: the test proves nothing")
-	}
-
+	// The caches hold their types weakly (#130): the types a VM's creation puts
+	// there live as long as the VM, so a refused load leaves in them, once the
+	// VM it made for itself is collected, the types of core's own names that
+	// something outside still holds, and nothing else.
 	bad := 0
 	for k, o := range craftOfImage(t, img.Bytes()).objs {
 		if o.tier == tierStatic {
@@ -67,14 +72,16 @@ func TestImageLoadRefusedLeavesCachedTypesIntact(t *testing.T) {
 		}
 		c := craftOfImage(t, img.Bytes())
 		c.objs[k].rec = append(c.objs[k].rec, 1, 2)
+		settleCaches()
 		before := cachedShows()
 		_, err := LoadImage(sealCraft(c), LoadOptions{})
 		if !errors.Is(err, ErrImageCorrupt) {
 			t.Fatalf("object %d (%s): %v", k, o.typ, err)
 		}
-		if got := showsAdded(before, cachedShows()); !maps.Equal(got, made) {
+		settleCaches()
+		if got := showsAdded(before, cachedShows()); len(got) != 0 {
 			if bad++; bad <= 5 {
-				t.Errorf("object %d (%s) refused: the caches gained %v, a VM's creation adds %v", k, o.typ, got, made)
+				t.Errorf("object %d (%s) refused: the caches gained %v", k, o.typ, got)
 			}
 		}
 	}
