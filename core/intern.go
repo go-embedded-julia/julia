@@ -33,13 +33,13 @@ type internEntry struct {
 // none.
 type Interner struct {
 	added map[internSlot][]*DataType
-	seen  map[internSlot]int // the length of a bucket the first time it was read
+	seen  map[internSlot]uint64 // the generation of its name (TypeName.gen) the first time a bucket was read
 	order []internEntry
 }
 
 // NewInterner is an Interner that holds no type.
 func NewInterner() *Interner {
-	return &Interner{added: map[internSlot][]*DataType{}, seen: map[internSlot]int{}}
+	return &Interner{added: map[internSlot][]*DataType{}, seen: map[internSlot]uint64{}}
 }
 
 // Resolve is the type equal to dt that the process holds (shared true), or
@@ -48,20 +48,30 @@ func (in *Interner) Resolve(dt *DataType) (c *DataType, shared bool) {
 	tn, key := dt.Name, dt.Parameters
 	slot := internSlot{tn, typekeyHash(tn, key, false)}
 	tn.mu.Lock()
-	snap := tn.cacheSlot(slot.hv)
+	snap, gen := tn.cacheSlot(slot.hv), tn.gen
 	tn.mu.Unlock()
 	if _, ok := in.seen[slot]; !ok {
-		in.seen[slot] = len(snap)
+		in.seen[slot] = gen
 	}
 	if c := findIn(snap, key); c != nil {
 		return c, true
 	}
-	if c := findIn(in.added[slot], key); c != nil {
+	if c := findStrong(in.added[slot], key); c != nil {
 		return c, false
 	}
 	in.added[slot] = append(in.added[slot], dt)
 	in.order = append(in.order, internEntry{slot, dt})
 	return dt, false
+}
+
+// findStrong is findIn over types an Interner holds itself.
+func findStrong(held []*DataType, key []any) *DataType {
+	for _, dt := range held {
+		if typekeyEq(dt, key) {
+			return dt
+		}
+	}
+	return nil
 }
 
 // Commit puts every type the Interner holds in its name's cache, in the order
@@ -81,8 +91,8 @@ func (in *Interner) Commit() error {
 		tn.mu.Lock()
 		defer tn.mu.Unlock()
 	}
-	for slot, n := range in.seen {
-		if len(slot.tn.cacheSlot(slot.hv)) != n {
+	for slot, gen := range in.seen {
+		if slot.tn.gen != gen {
 			return errInternChanged
 		}
 	}

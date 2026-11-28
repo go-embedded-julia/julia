@@ -85,6 +85,7 @@ var imageSkip = map[string]string{
 	"dispatch.Table.clips":  "dispatch cache, refilled",
 	"core.TypeName.hashed":  "weak type cache, re-inserted with cacheOrGet",
 	"core.TypeName.linear":  "weak type cache, re-inserted with cacheOrGet",
+	"core.TypeName.gen":     "counts the changes of the weak type caches, which start at zero in a load",
 	"interp.Session.VM":     "host back-pointer to the VM, set by the loader",
 	"interp.Memory.undo":    "the VM's undo log, set by the loader on the objects it makes",
 	"interp.Struct.undo":    "the VM's undo log, set by the loader on the objects it makes",

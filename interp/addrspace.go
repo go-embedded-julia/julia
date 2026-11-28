@@ -54,7 +54,14 @@ func (vm *VM) addressOf(p *Pointer) (uint64, error) {
 		id = a.next
 		a.byTarget[key], a.byID[id] = id, key
 		if m, isMem := p.Target.(*Memory); isMem {
-			runtime.AddCleanup(m, func(k any) { vm.dropRegion(k) }, key)
+			// the cleanup holds its VM weakly: a cleanup is a root, and a VM that
+			// holds the memory it is attached to would keep both for ever (#130)
+			wvm := weak.Make(vm)
+			runtime.AddCleanup(m, func(k any) {
+				if vm := wvm.Value(); vm != nil {
+					vm.dropRegion(k)
+				}
+			}, key)
 		}
 	}
 	return id<<regionBits | uint64(p.Off), nil
