@@ -153,6 +153,14 @@ func TestLookupTypeFallsBackWhenTheWrapperIsNotCached(t *testing.T) {
 	if got := lookupType(TypeTypeName, []any{k.Name.Wrapper}); got != ty {
 		t.Errorf("lookupType without the shortcut found %v, want the interned type", got)
 	}
+	// and when the name does hold one (set by a hint, not interned), it is the
+	// answer, before the cache is searched
+	hinted := &DataType{Name: TypeTypeName}
+	k.Name.typeofWrapper = newCacheEntry(hinted)
+	if got := lookupType(TypeTypeName, []any{k.Name.Wrapper}); got != hinted {
+		t.Errorf("lookupType ignored the cached Type{Wrapper}: %v", got)
+	}
+	runtime.KeepAlive(hinted)
 	runtime.KeepAlive(ty)
 	runtime.KeepAlive(k)
 }
