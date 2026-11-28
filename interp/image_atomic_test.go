@@ -254,7 +254,7 @@ func TestImageLoadConflictWritesNothing(t *testing.T) {
 	missing.MaxArgs.Store(0)
 	defer missing.MaxArgs.Store(0)
 	held := must(core.Apply(core.TypeType, core.Int8Type)) // the process holds Type{Int8}
-	New()                                    // what a VM makes at its start is made before the state is read
+	New()                                                  // what a VM makes at its start is made before the state is read
 
 	// the image holds Ref{UInt16} with an instance the process's has none of
 	// (given), Ref{UInt64} with the instance the process's has (kept),

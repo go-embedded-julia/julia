@@ -113,6 +113,50 @@ func TestCacheOrGetRetryBound(t *testing.T) {
 	Intern(mk(Int64Type))
 }
 
+// A bound of one retry is enough for a type that is new: the search that finds
+// nothing inserts at the second pass, not at the first and not never (a guard
+// that never inserts would end in the panic of the bound, which is asserted
+// here as a failure, not left to crash the suite).
+func TestCacheOrGetInsertsAtTheSecondPass(t *testing.T) {
+	tn, mk := internHost("SecondPass")
+	old := maxCacheRetries
+	maxCacheRetries = 1
+	defer func() { maxCacheRetries = old }()
+	var got *DataType
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("a new type was not inserted within one retry: %v", r)
+			}
+		}()
+		got = Intern(mk(Int64Type))
+	}()
+	if c := tn.CachedTypes(); len(c) != 1 || c[0] != got {
+		t.Errorf("the new type is not the one cached: %v", c)
+	}
+	runtime.KeepAlive(got)
+}
+
+// The Type{Wrapper} a name caches is a shortcut: when the name does not hold
+// it (its entry is empty, as a static name's is until the hint is set), the
+// search goes on in the cache of Type and finds the type that is there.
+func TestLookupTypeFallsBackWhenTheWrapperIsNotCached(t *testing.T) {
+	k, err := NewType("Main", "NoShortcut", AnyType, false, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ty := mustApply(TypeType, k.Name.Wrapper).(*DataType)
+	if got := k.Name.TypeofWrapper(); got != ty {
+		t.Fatalf("interning Type{W} did not cache it: %v", got)
+	}
+	k.Name.typeofWrapper = cacheEntry{}
+	if got := lookupType(TypeTypeName, []any{k.Name.Wrapper}); got != ty {
+		t.Errorf("lookupType without the shortcut found %v, want the interned type", got)
+	}
+	runtime.KeepAlive(ty)
+	runtime.KeepAlive(k)
+}
+
 // A Commit that finds the generation of a name changed refuses, even when the
 // bucket holds as many types as before: a collected one went and another came.
 func TestInternerCommitRefusesSameLengthChange(t *testing.T) {
