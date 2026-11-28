@@ -110,7 +110,7 @@ func staticWalk(v any, add func(any) bool) {
 		}
 		staticWalk(x.Primary, add)
 		staticWalk(x.Wrapper, add)
-		staticWalk(x.typeofWrapper, add)
+		staticWalk(x.typeofWrapper.get(), add)
 		for _, f := range x.Fields {
 			staticWalk(f, add)
 		}

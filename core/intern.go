@@ -97,7 +97,7 @@ func (in *Interner) Commit() error {
 		}
 	}
 	for _, e := range in.order {
-		if w := typeofWrapperOf(e.dt); w != nil && w.Name.typeofWrapper != nil && w.Name.typeofWrapper != e.dt {
+		if w := typeofWrapperOf(e.dt); w != nil && w.Name.typeofWrapper.get() != nil && w.Name.typeofWrapper.get() != e.dt {
 			return errInternChanged
 		}
 	}

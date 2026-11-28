@@ -619,8 +619,10 @@ func findIn(entries []cacheEntry, key []any) *DataType {
 // lookupType is lookup_type (jltypes.c:1112-1131).
 func lookupType(tn *TypeName, key []any) *DataType {
 	if tn == TypeTypeName {
-		if uw, ok := UnwrapUnionAll(key[0]).(*DataType); ok && key[0] == uw.Name.Wrapper && uw.Name.typeofWrapper != nil {
-			return uw.Name.typeofWrapper
+		if uw, ok := UnwrapUnionAll(key[0]).(*DataType); ok && key[0] == uw.Name.Wrapper {
+			if t := uw.Name.typeofWrapper.get(); t != nil {
+				return t
+			}
 		}
 	}
 	hv := typekeyHash(tn, key, false)
@@ -655,7 +657,7 @@ func insertLocked(tn *TypeName, hv uint32, dt *DataType) {
 		tn.hashed[hv] = appendLive(tn.hashed[hv], e, false)
 	}
 	if uw := typeofWrapperOf(dt); uw != nil {
-		uw.Name.typeofWrapper = dt
+		uw.Name.typeofWrapper = newCacheEntry(dt)
 	}
 }
 

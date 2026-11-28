@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -28,6 +29,9 @@ type sharedState struct {
 }
 
 func snapshotShared() *sharedState {
+	// the caches hold their types weakly (#130): what a snapshot counts is what
+	// is alive, not what the collector has not yet reached
+	runtime.GC()
 	s := &sharedState{
 		types: map[*core.TypeName][]*core.DataType{}, hints: map[*core.TypeName]string{},
 		wrapper: map[*core.TypeName]*core.DataType{}, inst: map[*core.DataType]any{}, hasInst: map[*core.DataType]bool{},
@@ -173,12 +177,14 @@ func TestImageLoadAtomicOnLateFailure(t *testing.T) {
 
 	// the control: the image without the failure does write, so the assertion
 	// above is about something
-	if _, err := LoadImage(bytes.NewReader(img), LoadOptions{}); err != nil {
+	loaded, err := LoadImage(bytes.NewReader(img), LoadOptions{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if before.diff(snapshotShared(), growth) == "" {
 		t.Error("the valid image interned nothing: the test proves nothing")
 	}
+	runtime.KeepAlive(loaded) // its types are weakly cached: alive while they are counted
 	if got := answer(); got != answered {
 		t.Errorf("another VM answers %s after a valid load, it answered %s", got, answered)
 	}
@@ -247,7 +253,7 @@ func TestImageLoadConflictWritesNothing(t *testing.T) {
 	missing := core.MissingType.Name
 	missing.MaxArgs.Store(0)
 	defer missing.MaxArgs.Store(0)
-	core.Apply(core.TypeType, core.Int8Type) // the process holds Type{Int8}
+	held := must(core.Apply(core.TypeType, core.Int8Type)) // the process holds Type{Int8}
 	New()                                    // what a VM makes at its start is made before the state is read
 
 	// the image holds Ref{UInt16} with an instance the process's has none of
@@ -306,6 +312,11 @@ func TestImageLoadConflictWritesNothing(t *testing.T) {
 	if missing.MaxArgs.Load() != 9 {
 		t.Errorf("the hint was not set: %d", missing.MaxArgs.Load())
 	}
+	// the type caches hold their types weakly (#130): the types the image is
+	// compared with are alive for as long as the test reads them
+	runtime.KeepAlive(kept)
+	runtime.KeepAlive(differs)
+	runtime.KeepAlive(held)
 }
 
 var refName = core.UnwrapUnionAll(core.RefType).(*core.DataType).Name
@@ -332,11 +343,13 @@ func imageOfUnionRef(t *testing.T) []byte {
 func TestImageLoadRetriesWhenACacheChanges(t *testing.T) {
 	body := imageOfUnionRef(t)
 	grown := 0
+	var alive []any // the caches hold their types weakly (#130): what the test counts stays alive
+	defer func() { runtime.KeepAlive(alive) }()
 	// another goroutine makes a Ref{Union{...}} of its own: one more type in
 	// the cache the image's type is in
 	grow := func() {
 		k := must(core.NewType("Main", fmt.Sprintf("AtomicGrow%d", grown), core.AnyType, false, false, nil, nil))
-		must(core.Apply(core.RefType, core.TypeUnion(core.Int8Type, k)))
+		alive = append(alive, k, must(core.Apply(core.RefType, core.TypeUnion(core.Int8Type, k))))
 		grown++
 	}
 	New() // what a VM makes at its start is made before the cache is looked at

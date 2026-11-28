@@ -76,8 +76,10 @@ type TypeName struct {
 	CacheEntryCount, MaxMethods, ConstpropHeuristic atomic.Uint32
 
 	// typeofWrapper is Type{Wrapper}, cached on the name
-	// (jltypes.c:1115-1120).
-	typeofWrapper *DataType
+	// (jltypes.c:1115-1120), held weakly like the type cache: a Type{W} of a
+	// type of a dropped VM, cached on a name every VM shares, kept the image
+	// (#130).
+	typeofWrapper cacheEntry
 
 	hash uint32
 
@@ -176,7 +178,7 @@ func (n *TypeName) Hash() uint32 {
 func (n *TypeName) TypeofWrapper() *DataType {
 	TypeTypeName.mu.Lock() // the lock cacheOrGet holds when it sets the field
 	defer TypeTypeName.mu.Unlock()
-	return n.typeofWrapper
+	return n.typeofWrapper.get()
 }
 
 // SetTypeofWrapper caches dt as Type{Wrapper} when none is cached yet, and
@@ -184,10 +186,12 @@ func (n *TypeName) TypeofWrapper() *DataType {
 func (n *TypeName) SetTypeofWrapper(dt *DataType) bool {
 	TypeTypeName.mu.Lock()
 	defer TypeTypeName.mu.Unlock()
-	if n.typeofWrapper == nil {
-		n.typeofWrapper = dt
+	cur := n.typeofWrapper.get()
+	if cur == nil {
+		n.typeofWrapper = newCacheEntry(dt)
+		cur = dt
 	}
-	return n.typeofWrapper == dt
+	return cur == dt
 }
 
 // CachedTypes are the types interned under this name, by hash and then in the

@@ -265,6 +265,12 @@ type VM struct {
 	argMu      sync.Mutex
 	argVectors map[weak.Pointer[expr.Expr]]*Struct
 
+	// argTuples caches argTupleType (builtins.go): the VM's own, because the
+	// entries keep types of the image alive, and a table of the process kept
+	// the whole image of every VM that ever ran (#130).
+	argTupleMu sync.RWMutex
+	argTuples  map[argKey]argTupleEntry
+
 	// strBufs are the bytes of the Strings jl_alloc_string made, which
 	// Julia code may write (strbuf.go).
 	strMu   sync.Mutex
