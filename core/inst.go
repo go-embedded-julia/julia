@@ -677,6 +677,16 @@ func appendLive(list []cacheEntry, e cacheEntry, long bool) []cacheEntry {
 	return append(list, e)
 }
 
+// maxCacheRetries bounds the searches of cacheOrGet. A retry happens only when
+// tn.gen moved between two of its searches, and tn.gen moves only by an
+// insertion of a new type under this very name, which another goroutine must
+// complete during the search; the search is one pass over a bucket, which is
+// short. A correct program therefore retries once per concurrent insertion
+// that overlaps one search, never 2^20 times in a row: reaching the bound
+// means the loop itself is broken (it no longer inserts), and it is reported
+// instead of spinning for ever.
+var maxCacheRetries = 1 << 20
+
 // cacheOrGet inserts dt in its name's cache (jl_cache_type_,
 // jltypes.c:1254-1280) unless an equal entry is already there, which it
 // returns instead.
@@ -687,10 +697,13 @@ func cacheOrGet(dt *DataType) *DataType {
 	// what was searched is what the name held at generation seen: the type is
 	// inserted when the name has gained none since
 	var seen uint64
-	for first := true; ; first = false {
+	for tries := 0; ; tries++ {
+		if tries > maxCacheRetries {
+			panic(fmt.Sprintf("core: the type cache of %s never settled: %d retries", tn.Name, tries-1))
+		}
 		tn.mu.Lock()
 		cur, gen := tn.cacheSlot(hv), tn.gen
-		if !first && gen == seen {
+		if tries > 0 && gen == seen {
 			insertLocked(tn, hv, dt)
 			tn.mu.Unlock()
 			return dt

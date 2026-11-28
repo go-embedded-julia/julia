@@ -2,6 +2,7 @@ package core
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 	"weak"
 )
@@ -94,6 +95,22 @@ func TestAppendLive(t *testing.T) {
 		t.Errorf("an empty list grew to %d", len(got))
 	}
 	runtime.KeepAlive(live)
+}
+
+// cacheOrGet searches once before it inserts, so a bound of no retry at all
+// refuses a new type: the loop that cannot end is a panic, not a hang.
+func TestCacheOrGetRetryBound(t *testing.T) {
+	_, mk := internHost("RetryBound")
+	old := maxCacheRetries
+	maxCacheRetries = 0
+	defer func() { maxCacheRetries = old }()
+	defer func() {
+		r, _ := recover().(string)
+		if !strings.HasSuffix(r, ": 0 retries") {
+			t.Errorf("a search that never settles: %q, want a panic naming 0 retries", r)
+		}
+	}()
+	Intern(mk(Int64Type))
 }
 
 // A Commit that finds the generation of a name changed refuses, even when the
