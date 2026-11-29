@@ -137,34 +137,6 @@ func TestCacheOrGetInsertsAtTheSecondPass(t *testing.T) {
 	runtime.KeepAlive(got)
 }
 
-// The Type{Wrapper} a name caches is a shortcut: when the name does not hold
-// it (its entry is empty, as a static name's is until the hint is set), the
-// search goes on in the cache of Type and finds the type that is there.
-func TestLookupTypeFallsBackWhenTheWrapperIsNotCached(t *testing.T) {
-	k, err := NewType("Main", "NoShortcut", AnyType, false, false, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ty := mustApply(TypeType, k.Name.Wrapper).(*DataType)
-	if got := k.Name.TypeofWrapper(); got != ty {
-		t.Fatalf("interning Type{W} did not cache it: %v", got)
-	}
-	k.Name.typeofWrapper = cacheEntry{}
-	if got := lookupType(TypeTypeName, []any{k.Name.Wrapper}); got != ty {
-		t.Errorf("lookupType without the shortcut found %v, want the interned type", got)
-	}
-	// and when the name does hold one (set by a hint, not interned), it is the
-	// answer, before the cache is searched
-	hinted := &DataType{Name: TypeTypeName}
-	k.Name.typeofWrapper = newCacheEntry(hinted)
-	if got := lookupType(TypeTypeName, []any{k.Name.Wrapper}); got != hinted {
-		t.Errorf("lookupType ignored the cached Type{Wrapper}: %v", got)
-	}
-	runtime.KeepAlive(hinted)
-	runtime.KeepAlive(ty)
-	runtime.KeepAlive(k)
-}
-
 // A Commit that finds the generation of a name changed refuses, even when the
 // bucket holds as many types as before: a collected one went and another came.
 func TestInternerCommitRefusesSameLengthChange(t *testing.T) {

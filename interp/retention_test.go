@@ -36,7 +36,7 @@ func settledHeap() uint64 {
 //
 // The bound: what a close may leave is the garbage collector's own state, the
 // kernel's package-level tables that are keyed by type (not by VM) and the
-// test binary's buffers: 4 and 7 MB measured after the first and the second
+// test binary's buffers: 5 and 7 MB measured after the first and the second
 // close (heap 26 MB before). Without the fix the same run left 214 and 379 MB.
 // The Base image is 1.5 to 2 GB, so 64 MB cannot hide it.
 func TestBaseKernelCloseReleasesItsImage(t *testing.T) {

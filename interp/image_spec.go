@@ -76,20 +76,19 @@ var imageRoots = map[string]bool{
 // imageSkip lists the struct fields the encoder does not enter: state that is
 // rebuilt at load, with the reason (design section 2).
 var imageSkip = map[string]string{
-	"interp.code.stmts":           "prepared statements, rebuilt lazily from src",
-	"lower.State.defined":         "the session's hook for defined-julia-global, set again at every form (evalForm)",
-	"dispatch.Table.leaf":         "dispatch cache, refilled",
-	"dispatch.Table.canon":        "dispatch cache, refilled",
-	"dispatch.Table.tm":           "typemap, replays events on first query",
-	"dispatch.Table.events":       "typemap input, replayed",
-	"dispatch.Table.clips":        "dispatch cache, refilled",
-	"core.TypeName.hashed":        "weak type cache, re-inserted with cacheOrGet",
-	"core.TypeName.linear":        "weak type cache, re-inserted with cacheOrGet",
-	"core.TypeName.typeofWrapper": "weak Type{Wrapper} cache, set again when the type is re-inserted with cacheOrGet (a static name's goes by hint)",
-	"core.TypeName.gen":           "counts the changes of the weak type caches, which start at zero in a load",
-	"interp.Session.VM":           "host back-pointer to the VM, set by the loader",
-	"interp.Memory.undo":          "the VM's undo log, set by the loader on the objects it makes",
-	"interp.Struct.undo":          "the VM's undo log, set by the loader on the objects it makes",
+	"interp.code.stmts":     "prepared statements, rebuilt lazily from src",
+	"lower.State.defined":   "the session's hook for defined-julia-global, set again at every form (evalForm)",
+	"dispatch.Table.leaf":   "dispatch cache, refilled",
+	"dispatch.Table.canon":  "dispatch cache, refilled",
+	"dispatch.Table.tm":     "typemap, replays events on first query",
+	"dispatch.Table.events": "typemap input, replayed",
+	"dispatch.Table.clips":  "dispatch cache, refilled",
+	"core.TypeName.hashed":  "weak type cache, re-inserted with cacheOrGet",
+	"core.TypeName.linear":  "weak type cache, re-inserted with cacheOrGet",
+	"core.TypeName.gen":     "counts the changes of the weak type caches, which start at zero in a load",
+	"interp.Session.VM":     "host back-pointer to the VM, set by the loader",
+	"interp.Memory.undo":    "the VM's undo log, set by the loader on the objects it makes",
+	"interp.Struct.undo":    "the VM's undo log, set by the loader on the objects it makes",
 
 	// what the typemap derives from the methods: a loader rebuilds the events
 	// from the methods (Table.ResetAfterLoad) and replaying them recomputes these
