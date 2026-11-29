@@ -595,7 +595,7 @@ func typekeyHash(tn *TypeName, key []any, nofail bool) uint32 {
 // cacheSlot returns the cache list a key belongs to: the bucket of its hash,
 // or the linear cache when it does not hash (lookup_type,
 // jltypes.c:1112-1131). The caller holds tn.mu.
-func (tn *TypeName) cacheSlot(hv uint32) []*DataType {
+func (tn *TypeName) cacheSlot(hv uint32) []cacheEntry {
 	if hv == 0 {
 		return tn.linear
 	}
@@ -604,10 +604,12 @@ func (tn *TypeName) cacheSlot(hv uint32) []*DataType {
 
 // findIn scans entries with typekeyEq. It runs without the lock: equality
 // may build types (TypesEqual runs subtyping, which may apply types of this
-// very name), and the lists only grow, so a snapshot stays valid.
-func findIn(entries []*DataType, key []any) *DataType {
-	for _, dt := range entries {
-		if typekeyEq(dt, key) {
+// very name), and a list is never changed in place (it grows past the end a
+// snapshot has, or is replaced by a compacted copy), so a snapshot stays
+// valid. An entry whose type has been collected is skipped.
+func findIn(entries []cacheEntry, key []any) *DataType {
+	for _, e := range entries {
+		if dt := e.get(); dt != nil && typekeyEq(dt, key) {
 			return dt
 		}
 	}
@@ -642,18 +644,48 @@ func typeofWrapperOf(dt *DataType) *DataType {
 // insertLocked appends dt to the cache of tn it belongs to (bucket hv) and,
 // for Type{Wrapper}, caches it on the wrapper's name. The caller holds tn.mu.
 func insertLocked(tn *TypeName, hv uint32, dt *DataType) {
+	tn.gen++
+	e := newCacheEntry(dt)
 	if hv == 0 {
-		tn.linear = append(tn.linear, dt)
+		tn.linear = appendLive(tn.linear, e, true)
 	} else {
 		if tn.hashed == nil {
-			tn.hashed = map[uint32][]*DataType{}
+			tn.hashed = map[uint32][]cacheEntry{}
 		}
-		tn.hashed[hv] = append(tn.hashed[hv], dt)
+		tn.hashed[hv] = appendLive(tn.hashed[hv], e, false)
 	}
 	if uw := typeofWrapperOf(dt); uw != nil {
 		uw.Name.typeofWrapper = dt
 	}
 }
+
+// appendLive is append(list, e) that first drops the entries whose type has
+// been collected, into a new list (a reader may hold the old one): the list
+// of a hash, which is short, at each insertion; the list of the types that do
+// not hash, which can be long, when its length is a power of two from 8, so
+// that the work stays proportional to the insertions.
+func appendLive(list []cacheEntry, e cacheEntry, long bool) []cacheEntry {
+	if n := len(list); n > 0 && (!long || (n >= 8 && n&(n-1) == 0)) {
+		live := make([]cacheEntry, 0, n+1)
+		for _, o := range list {
+			if o.get() != nil {
+				live = append(live, o)
+			}
+		}
+		list = live
+	}
+	return append(list, e)
+}
+
+// maxCacheRetries bounds the searches of cacheOrGet. A retry happens only when
+// tn.gen moved between two of its searches, and tn.gen moves only by an
+// insertion of a new type under this very name, which another goroutine must
+// complete during the search; the search is one pass over a bucket, which is
+// short. A correct program therefore retries once per concurrent insertion
+// that overlaps one search, never 2^20 times in a row: reaching the bound
+// means the loop itself is broken (it no longer inserts), and it is reported
+// instead of spinning for ever.
+var maxCacheRetries = 1 << 20
 
 // cacheOrGet inserts dt in its name's cache (jl_cache_type_,
 // jltypes.c:1254-1280) unless an equal entry is already there, which it
@@ -662,20 +694,25 @@ func cacheOrGet(dt *DataType) *DataType {
 	tn := dt.Name
 	key := dt.Parameters
 	hv := typekeyHash(tn, key, false)
-	seen := 0
-	for {
+	// what was searched is what the name held at generation seen: the type is
+	// inserted when the name has gained none since
+	var seen uint64
+	for tries := 0; ; tries++ {
+		if tries > maxCacheRetries {
+			panic(fmt.Sprintf("core: the type cache of %s never settled: %d retries", tn.Name, tries-1))
+		}
 		tn.mu.Lock()
-		cur := tn.cacheSlot(hv)
-		if len(cur) == seen {
+		cur, gen := tn.cacheSlot(hv), tn.gen
+		if tries > 0 && gen == seen {
 			insertLocked(tn, hv, dt)
 			tn.mu.Unlock()
 			return dt
 		}
 		tn.mu.Unlock()
-		if c := findIn(cur[seen:], key); c != nil {
+		if c := findIn(cur, key); c != nil {
 			return c
 		}
-		seen = len(cur)
+		seen = gen
 	}
 }
 

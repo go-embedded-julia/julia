@@ -192,7 +192,14 @@ func (vm *VM) addTaskRec(t *Struct, rec *taskRec) {
 	}
 	vm.taskRecs[key] = rec
 	vm.taskMu.Unlock()
+	// the cleanup holds its VM weakly: a cleanup is a root, and a VM that holds
+	// the task it is attached to would keep both for ever (#130)
+	wvm := weak.Make(vm)
 	runtime.AddCleanup(t, func(k weak.Pointer[Struct]) {
+		vm := wvm.Value()
+		if vm == nil {
+			return
+		}
 		vm.taskMu.Lock()
 		delete(vm.taskRecs, k)
 		vm.taskMu.Unlock()

@@ -287,4 +287,5 @@ func init() {
 	TypeofVarargType.Name.MayInlineAlloc = false
 
 	buildStatics()
+	weakCaches.Store(true)
 }

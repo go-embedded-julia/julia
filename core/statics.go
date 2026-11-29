@@ -120,11 +120,11 @@ func staticWalk(v any, add func(any) bool) {
 		}
 		sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 		for _, k := range keys {
-			for _, d := range x.hashed[k] {
+			for _, d := range liveTypes(x.hashed[k]) {
 				staticWalk(d, add)
 			}
 		}
-		for _, d := range x.linear {
+		for _, d := range liveTypes(x.linear) {
 			staticWalk(d, add)
 		}
 	case *UnionAll:

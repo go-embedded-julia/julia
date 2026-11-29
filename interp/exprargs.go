@@ -47,7 +47,14 @@ func (vm *VM) cacheArgs(ex *expr.Expr, v *Struct) {
 	vm.argMu.Lock()
 	defer vm.argMu.Unlock()
 	if _, had := vm.argVectors[key]; !had {
-		runtime.AddCleanup(ex, func(k weak.Pointer[expr.Expr]) { vm.dropArgVector(k) }, key)
+		// the cleanup holds its VM weakly: a cleanup is a root, and a VM that
+		// holds the expression it is attached to would keep both for ever (#130)
+		wvm := weak.Make(vm)
+		runtime.AddCleanup(ex, func(k weak.Pointer[expr.Expr]) {
+			if vm := wvm.Value(); vm != nil {
+				vm.dropArgVector(k)
+			}
+		}, key)
 	}
 	vm.argVectors[key] = v
 }

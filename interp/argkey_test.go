@@ -68,29 +68,23 @@ func TestArgTupleTypeCache(t *testing.T) {
 		t.Error("two types have one tuple")
 	}
 	// bounded: past the limit a new key is built each time and not stored
-	argTupleMu.Lock()
-	saved := argTupleCache
+	vm.argTupleMu.Lock()
 	full := make(map[argKey]argTupleEntry, argTupleCacheMax)
 	for i := 0; i < argTupleCacheMax; i++ {
 		full[argKey{uintptr(i) + 1000}] = argTupleEntry{}
 	}
-	argTupleCache = full
-	argTupleMu.Unlock()
-	defer func() {
-		argTupleMu.Lock()
-		argTupleCache = saved
-		argTupleMu.Unlock()
-	}()
+	vm.argTuples = full
+	vm.argTupleMu.Unlock()
 	fresh := []any{"a", "b", "c", int64(1), 1.0, true}
 	a, b := vm.argTupleType(fresh), vm.argTupleType(fresh)
 	if !core.TypesEqual(a, b) {
 		t.Error("past the limit the tuple differs")
 	}
 	k, _, ok := vm.argKeyOf(fresh)
-	argTupleMu.RLock()
-	_, stored := argTupleCache[k]
-	n := len(argTupleCache)
-	argTupleMu.RUnlock()
+	vm.argTupleMu.RLock()
+	_, stored := vm.argTuples[k]
+	n := len(vm.argTuples)
+	vm.argTupleMu.RUnlock()
 	if !ok || stored || n != argTupleCacheMax {
 		t.Errorf("past the limit the cache grew: keyed %v, stored %v, %d entries", ok, stored, n)
 	}

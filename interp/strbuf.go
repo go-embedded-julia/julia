@@ -47,7 +47,14 @@ func (vm *VM) allocString(a []any) (any, error) {
 	vm.strMu.Lock()
 	vm.strBufs[addr] = buf
 	vm.strMu.Unlock()
+	// the cleanup holds its VM weakly: a cleanup is a root, and a VM that holds
+	// the memory it is attached to would keep both for ever (#130)
+	wvm := weak.Make(vm)
 	runtime.AddCleanup(&b[0], func(buf strBuf) {
+		vm := wvm.Value()
+		if vm == nil {
+			return
+		}
 		vm.strMu.Lock()
 		// the address may hold a newer string already
 		if vm.strBufs[addr].p == buf.p {

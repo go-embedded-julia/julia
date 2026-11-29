@@ -148,6 +148,16 @@ func TestStaticWalk(t *testing.T) {
 			t.Errorf("%T not reached", w)
 		}
 	}
+	// a NamedTuple instance's field types are objects of the type too
+	ntv := &TypeVar{Name: "F", LB: Bottom, UB: AnyType}
+	staticWalk(&DataType{Name: NamedTupleTypeName, ntTypes: []any{ntv}}, add)
+	reached := false
+	for _, g := range got {
+		reached = reached || g == ntv
+	}
+	if !reached {
+		t.Error("a NamedTuple field type is not reached")
+	}
 	n := len(got)
 	// nil pointers and values that are no object add nothing
 	for _, nilv := range []any{(*DataType)(nil), (*TypeName)(nil), (*UnionAll)(nil), (*TypeVar)(nil), (*Union)(nil),

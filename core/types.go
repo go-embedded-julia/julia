@@ -16,6 +16,7 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"weak"
 
 	"github.com/go-embedded-julia/julia/expr"
 )
@@ -80,9 +81,54 @@ type TypeName struct {
 
 	hash uint32
 
+	// the type cache of the name: the types are held weakly, so that the cache
+	// of a name every VM shares (Tuple, Type, Ref...) keeps no type of a VM
+	// that has been dropped, and with it the module, the methods and the
+	// whole image the type leads to (#130). gen counts the insertions, which
+	// a compaction of dead entries does not.
 	mu     sync.Mutex
-	hashed map[uint32][]*DataType
-	linear []*DataType
+	hashed map[uint32][]cacheEntry
+	linear []cacheEntry
+	gen    uint64
+}
+
+// cacheEntry is a type of a name's cache: held weakly, and strongly too for
+// the types made while core initialises, which the table of statics is built
+// from (weakCaches).
+type cacheEntry struct {
+	w    weak.Pointer[DataType]
+	keep *DataType
+}
+
+// weakCaches is set when core has initialised: before it, a collection must
+// not drop a cached type that the table of statics is about to name.
+var weakCaches atomic.Bool
+
+func newCacheEntry(dt *DataType) cacheEntry {
+	e := cacheEntry{w: weak.Make(dt)}
+	if !weakCaches.Load() {
+		e.keep = dt
+	}
+	return e
+}
+
+// get is the type of the entry, nil when it has been collected.
+func (e cacheEntry) get() *DataType {
+	if e.keep != nil {
+		return e.keep
+	}
+	return e.w.Value()
+}
+
+// liveTypes are the types of entries that have not been collected.
+func liveTypes(entries []cacheEntry) []*DataType {
+	var out []*DataType
+	for _, e := range entries {
+		if dt := e.get(); dt != nil {
+			out = append(out, dt)
+		}
+	}
+	return out
 }
 
 // DataType is a type with a name, a supertype and parameters
@@ -156,9 +202,9 @@ func (n *TypeName) CachedTypes() []*DataType {
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	var out []*DataType
 	for _, k := range keys {
-		out = append(out, n.hashed[k]...)
+		out = append(out, liveTypes(n.hashed[k])...)
 	}
-	return append(out, n.linear...)
+	return append(out, liveTypes(n.linear)...)
 }
 
 // Intern is jl_cache_type_ (jltypes.c:1254-1280) for a type built outside

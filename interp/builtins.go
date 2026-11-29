@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"unsafe"
 
 	"github.com/go-embedded-julia/julia/core"
@@ -260,20 +259,23 @@ func (vm *VM) tupleTypeOf(vals []any) *core.DataType {
 func (vm *VM) argTupleType(args []any) *core.DataType {
 	key, keep, keyed := vm.argKeyOf(args)
 	if keyed {
-		argTupleMu.RLock()
-		e, ok := argTupleCache[key]
-		argTupleMu.RUnlock()
+		vm.argTupleMu.RLock()
+		e, ok := vm.argTuples[key]
+		vm.argTupleMu.RUnlock()
 		if ok {
 			return e.t
 		}
 	}
 	t := vm.buildArgTupleType(args)
 	if keyed {
-		argTupleMu.Lock()
-		if len(argTupleCache) < argTupleCacheMax {
-			argTupleCache[key] = argTupleEntry{t, keep}
+		vm.argTupleMu.Lock()
+		if vm.argTuples == nil {
+			vm.argTuples = map[argKey]argTupleEntry{}
 		}
-		argTupleMu.Unlock()
+		if len(vm.argTuples) < argTupleCacheMax {
+			vm.argTuples[key] = argTupleEntry{t, keep}
+		}
+		vm.argTupleMu.Unlock()
 	}
 	return t
 }
@@ -301,13 +303,8 @@ type argTupleEntry struct {
 const (
 	maxArgKey = 6
 	// argTupleCacheMax bounds the cache: types a program makes (a Type{a} for
-	// each of a million distinct a) must not live as long as the process.
+	// each of a million distinct a) must not live as long as the VM.
 	argTupleCacheMax = 1 << 16
-)
-
-var (
-	argTupleMu    sync.RWMutex
-	argTupleCache = map[argKey]argTupleEntry{}
 )
 
 // argKeyOf is the key of args and the types it stands for, false when there
