@@ -2,6 +2,7 @@ package interp
 
 import (
 	"math"
+	"math/bits"
 	"slices"
 	"strings"
 	"testing"
@@ -195,14 +196,16 @@ func TestInt64MemoryDoesNotBox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := testing.AllocsPerRun(5, func() {
+	// (a 32-bit int cannot alias an int64: pivots_32.go copies, and allocates)
+	a := testing.AllocsPerRun(5, func() {
 		ipiv, flush := p.out()
 		for i := range ipiv {
 			ipiv[i] = i + 1000
 		}
 		flush()
 		_ = p.read()
-	}); a != 0 {
+	})
+	if bits.UintSize == 64 && a != 0 {
 		t.Errorf("the pivots allocate %v times", a)
 	}
 	if v, _ := m.Int64s(0, n); v[n-1] != n-1+1000 {
