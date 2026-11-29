@@ -276,3 +276,59 @@ func TestTypedMemoryFloat32BlasUndo(t *testing.T) {
 		t.Errorf("the BLAS call was not undone: %v", f)
 	}
 }
+
+// Each accessor of a store answers for its own kind only. A Memory that holds
+// elements in the field of another kind (made by hand: no constructor does it)
+// is refused, so a guard turned the wrong way round gives a slice here instead
+// of a crash that would hide it.
+func TestTypedAccessorsRefuseOtherKinds(t *testing.T) {
+	other := newMemoryN(memTypeOf(core.Int64Type), 2)
+	other.kind = kindAny
+	if s, ok := other.Int64s(0, 2); ok || s != nil {
+		t.Errorf("Int64s of another kind: %v %v", s, ok)
+	}
+	if s, ok := other.WrittenInt64s(0, 2); ok || s != nil {
+		t.Errorf("WrittenInt64s of another kind: %v %v", s, ok)
+	}
+	other = newMemoryN(memTypeOf(core.Float32Type), 2)
+	other.kind = kindAny
+	if s, ok := other.Float32s(0, 2); ok || s != nil {
+		t.Errorf("Float32s of another kind: %v %v", s, ok)
+	}
+	if s, ok := other.WrittenFloat32s(0, 2); ok || s != nil {
+		t.Errorf("WrittenFloat32s of another kind: %v %v", s, ok)
+	}
+}
+
+// pivots of a memory are its elements, in place; of no memory, none.
+func TestPivotsViewTheStore(t *testing.T) {
+	m := newMemory(memTypeOf(core.Int64Type), []any{int64(5), int64(6), int64(7)})
+	if m.kind != kindI64 {
+		t.Fatalf("kind %d", m.kind)
+	}
+	p := pivots{m, 1, 2}
+	if r := p.read(); len(r) != 2 || r[0] != 6 || r[1] != 7 {
+		t.Errorf("read: %v", r)
+	}
+	w, flush := p.out()
+	if len(w) != 2 || w[0] != 6 {
+		t.Fatalf("out: %v", w)
+	}
+	w[1] = 9
+	flush()
+	if m.Get(2) != any(int64(9)) {
+		t.Errorf("a write through out is not in the store: %v", m.All())
+	}
+}
+
+func TestPivotsOfNoMemory(t *testing.T) {
+	var p pivots
+	if p.read() != nil {
+		t.Error("read of NULL")
+	}
+	w, flush := p.out()
+	flush()
+	if w != nil {
+		t.Error("out of NULL")
+	}
+}
