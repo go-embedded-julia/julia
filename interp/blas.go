@@ -89,9 +89,6 @@ type blasBuf[T blasFloat] struct {
 	lo, hi  int
 	data    []T
 	written bool
-	// alias: data is the live store of a Float64 memory, which the routine
-	// reads and writes in place: nothing was copied in and nothing is copied back
-	alias bool
 }
 
 // maxExt is the extent of "everything from the pointer on", for an argument
@@ -205,30 +202,35 @@ func (c *blasCall[T]) region(v any, ext int) (blasRegion, error) {
 	return r, nil
 }
 
-// load copies the elements of every region into its buffer, but for a memory of
-// Float64 (typed, #81) and a routine in double precision: the buffer is then the
-// memory's own slice, the old values of a region the routine writes recorded
-// first for the undo log. An element that is not a number (an undefined one in a
-// boxed memory) reads as 0.
+// load points every buffer at the typed store of its memory (#81): the region
+// element type is the routine's precision (region checks it), so a Float64
+// memory holds a []float64 and a Float32 memory a []float32, which the routine
+// reads and writes in place, nothing copied in and nothing copied back. The old
+// values of a region the routine writes are recorded first for the undo log.
 func (c *blasCall[T]) load() {
 	for m, b := range c.bufs {
-		if _, double := any(T(0)).(float64); double && m.kind == kindF64 {
-			var fs []float64
-			if b.written {
-				fs, _ = m.WrittenFloat64s(b.lo, b.hi)
-			} else {
-				fs, _ = m.Float64s(b.lo, b.hi)
-			}
-			b.data, b.alias = any(fs).([]T), true
-			continue
+		b.data = liveStore[T](m, b)
+	}
+}
+
+// liveStore is the live typed store of m from b.lo to b.hi, as a []T.
+func liveStore[T blasFloat](m *Memory, b *blasBuf[T]) []T {
+	var fs any
+	switch any(T(0)).(type) {
+	case float64:
+		if b.written {
+			fs, _ = m.WrittenFloat64s(b.lo, b.hi)
+		} else {
+			fs, _ = m.Float64s(b.lo, b.hi)
 		}
-		b.data = make([]T, b.hi-b.lo)
-		for i := range b.data {
-			if f, ok := m.Get(b.lo + i).(T); ok {
-				b.data[i] = f
-			}
+	default:
+		if b.written {
+			fs, _ = m.WrittenFloat32s(b.lo, b.hi)
+		} else {
+			fs, _ = m.Float32s(b.lo, b.hi)
 		}
 	}
+	return fs.([]T)
 }
 
 // view is the slice of its buffer a region is: from its start to the end of
@@ -245,17 +247,6 @@ func (c *blasCall[T]) view(r blasRegion) []T {
 func (c *blasCall[T]) written(r blasRegion) {
 	if r.mem != nil {
 		c.bufs[r.mem].written = true
-	}
-}
-
-// store writes back the buffers of the memories the routine wrote.
-func (c *blasCall[T]) store() {
-	for m, b := range c.bufs {
-		if b.written && !b.alias {
-			for i, f := range b.data {
-				m.Set(b.lo+i, f)
-			}
-		}
 	}
 }
 
@@ -325,7 +316,6 @@ func registerBlas[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOps[
 		if err := ops.gemm(tA, tB, m, n, k, alpha, c.view(ra), lda, c.view(rb), ldb, beta, c.view(rc), ldc); err != nil {
 			return nil, vm.xerbla(err)
 		}
-		c.store()
 		return nil, nil
 	}
 	// DGEMV(TRANS, M, N, ALPHA, A, LDA, X, INCX, BETA, Y, INCY)
@@ -366,7 +356,6 @@ func registerBlas[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOps[
 		if err := ops.gemv(t, m, n, alpha, c.view(ra), lda, c.view(rx), incx, beta, c.view(ry), incy); err != nil {
 			return nil, vm.xerbla(err)
 		}
-		c.store()
 		return nil, nil
 	}
 	// cblas_ddot(N, X, INCX, Y, INCY): by value, as julia calls it
@@ -423,7 +412,6 @@ func registerBlas[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOps[
 		if err := ops.axpy(n, alpha, c.view(rx), incx, c.view(ry), incy); err != nil {
 			return nil, vm.xerbla(err)
 		}
-		c.store()
 		return nil, nil
 	}
 	// DSCAL(N, DA, DX, INCX)
@@ -447,7 +435,6 @@ func registerBlas[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOps[
 		if err := ops.scal(n, alpha, c.view(rx), incx); err != nil {
 			return nil, vm.xerbla(err)
 		}
-		c.store()
 		return nil, nil
 	}
 	// DNRM2(N, X, INCX), DASUM(N, X, INCX) and IDAMAX(N, X, INCX)

@@ -28,8 +28,12 @@ type Memory struct {
 	u8 []uint8
 	// floats holds those of a memory whose kind is kindF64
 	floats []float64
-	kind   memKind
-	id     uint64 // its object id (objectid.go)
+	// i64s, i32s and f32s hold those of the kinds kindI64, kindI32 and kindF32
+	i64s []int64
+	i32s []int32
+	f32s []float32
+	kind memKind
+	id   uint64 // its object id (objectid.go)
 	// undo is the log of the VM that loaded this memory from an image, nil for
 	// a memory a cell made (undo.go).
 	undo *undoLog
@@ -44,15 +48,23 @@ const (
 	kindAny memKind = iota // []any, the boxed values
 	kindU8                 // []uint8
 	kindF64                // []float64
+	kindI64                // []int64
+	kindI32                // []int32
+	kindF32                // []float32
 )
 
 // typedKinds is the table of element types that have a typed store. Adding a
-// type is one line here, and the sites that move bytes in bulk (Bytes) then
-// reach it; every other site goes through Get and Set and needs no change. It
-// is the one place that says which kinds are typed (TestTypedKinds).
+// type is one line here and one field, one case in each of the methods below
+// that switch on the kind; the sites that move values in bulk (Bytes,
+// Float64s, Int64s, Float32s) then reach it; every other site goes through Get
+// and Set and needs no change. It is the one place that says which kinds are
+// typed (TestTypedKinds).
 var typedKinds = map[any]memKind{
 	core.UInt8Type:   kindU8,
 	core.Float64Type: kindF64,
+	core.Int64Type:   kindI64,
+	core.Int32Type:   kindI32,
+	core.Float32Type: kindF32,
 }
 
 // memKindOf is the kind of the memory type t.
@@ -63,11 +75,41 @@ func memKindOf(t *core.DataType) memKind {
 	return kindAny
 }
 
-// stores says which stores a memory holds: the boxed one, the one of bytes, the
-// one of floats. Exactly one of them is, and only the tests ask
-// (TestTypedKinds).
-func (m *Memory) stores() (boxed, bytes, floats bool) {
-	return m.elems != nil, m.u8 != nil, m.floats != nil
+// held is the kind of the store a memory holds: the one slice that is not nil.
+// Only the tests ask (TestTypedKinds): it must be the kind.
+func (m *Memory) held() memKind {
+	switch {
+	case m.u8 != nil:
+		return kindU8
+	case m.floats != nil:
+		return kindF64
+	case m.i64s != nil:
+		return kindI64
+	case m.i32s != nil:
+		return kindI32
+	case m.f32s != nil:
+		return kindF32
+	}
+	return kindAny
+}
+
+// unboxed is es as a slice of T: a slot that does not hold a T (undef) reads as
+// zero.
+func unboxed[T any](es []any) []T {
+	out := make([]T, len(es))
+	for i, e := range es {
+		out[i], _ = e.(T)
+	}
+	return out
+}
+
+// boxed is the elements of s, each boxed.
+func boxed[T any](s []T) []any {
+	out := make([]any, len(s))
+	for i, v := range s {
+		out[i] = v
+	}
+	return out
 }
 
 // newMemory is a Memory of type t holding elems, which it takes over: a typed
@@ -77,15 +119,15 @@ func newMemory(t *core.DataType, elems []any) *Memory {
 	m := &Memory{Type: t, kind: memKindOf(t)}
 	switch m.kind {
 	case kindU8:
-		m.u8 = make([]uint8, len(elems))
-		for i, e := range elems {
-			m.u8[i], _ = e.(uint8)
-		}
+		m.u8 = unboxed[uint8](elems)
 	case kindF64:
-		m.floats = make([]float64, len(elems))
-		for i, e := range elems {
-			m.floats[i], _ = e.(float64)
-		}
+		m.floats = unboxed[float64](elems)
+	case kindI64:
+		m.i64s = unboxed[int64](elems)
+	case kindI32:
+		m.i32s = unboxed[int32](elems)
+	case kindF32:
+		m.f32s = unboxed[float32](elems)
 	default:
 		m.elems = elems
 	}
@@ -101,6 +143,12 @@ func newMemoryN(t *core.DataType, n int) *Memory {
 		return &Memory{Type: t, kind: k, u8: make([]uint8, n)}
 	case kindF64:
 		return &Memory{Type: t, kind: k, floats: make([]float64, n)}
+	case kindI64:
+		return &Memory{Type: t, kind: k, i64s: make([]int64, n)}
+	case kindI32:
+		return &Memory{Type: t, kind: k, i32s: make([]int32, n)}
+	case kindF32:
+		return &Memory{Type: t, kind: k, f32s: make([]float32, n)}
 	}
 	return &Memory{Type: t, elems: make([]any, n)}
 }
@@ -112,19 +160,31 @@ func (m *Memory) Len() int {
 		return len(m.u8)
 	case kindF64:
 		return len(m.floats)
+	case kindI64:
+		return len(m.i64s)
+	case kindI32:
+		return len(m.i32s)
+	case kindF32:
+		return len(m.f32s)
 	}
 	return len(m.elems)
 }
 
 // Get is element i (0-based), as it is stored: undef for a boxed slot never
-// assigned. A typed element is boxed to be returned (a Float64 allocates unless
-// it is small; a UInt8 does not).
+// assigned. A typed element is boxed to be returned (a Float64 or an Int64
+// allocates unless it is small; a UInt8 does not).
 func (m *Memory) Get(i int) any {
 	switch m.kind {
 	case kindU8:
 		return m.u8[i]
 	case kindF64:
 		return m.floats[i]
+	case kindI64:
+		return m.i64s[i]
+	case kindI32:
+		return m.i32s[i]
+	case kindF32:
+		return m.f32s[i]
 	}
 	return m.elems[i]
 }
@@ -139,6 +199,12 @@ func (m *Memory) Set(i int, v any) {
 		m.u8[i] = v.(uint8)
 	case kindF64:
 		m.floats[i] = v.(float64)
+	case kindI64:
+		m.i64s[i] = v.(int64)
+	case kindI32:
+		m.i32s[i] = v.(int32)
+	case kindF32:
+		m.f32s[i] = v.(float32)
 	default:
 		m.elems[i] = v
 	}
@@ -152,23 +218,29 @@ func (m *Memory) Set(i int, v any) {
 func (m *Memory) Slice(lo, hi int) []any {
 	switch m.kind {
 	case kindU8:
-		out := make([]any, hi-lo)
-		for i, b := range m.u8[lo:hi] {
-			out[i] = b
-		}
-		return out
+		return boxed(m.u8[lo:hi])
 	case kindF64:
-		out := make([]any, hi-lo)
-		for i, f := range m.floats[lo:hi] {
-			out[i] = f
-		}
-		return out
+		return boxed(m.floats[lo:hi])
+	case kindI64:
+		return boxed(m.i64s[lo:hi])
+	case kindI32:
+		return boxed(m.i32s[lo:hi])
+	case kindF32:
+		return boxed(m.f32s[lo:hi])
 	}
 	return m.elems[lo:hi]
 }
 
 // All is every element, as Slice(0, Len()).
 func (m *Memory) All() []any { return m.Slice(0, m.Len()) }
+
+// logRange records the old values of elements lo to hi for the undo log, when
+// the memory is one the image holds (undo.go).
+func (m *Memory) logRange(lo, hi int) {
+	if l := m.undo; l != nil && l.on {
+		l.recordRange(m, lo, hi)
+	}
+}
 
 // Bytes is the elements lo to hi of a memory of UInt8 as a slice that shares
 // the store, to read, and false for any other kind. A write through it is not
@@ -186,9 +258,7 @@ func (m *Memory) WrittenBytes(lo, hi int) ([]byte, bool) {
 	if m.kind != kindU8 {
 		return nil, false
 	}
-	if l := m.undo; l != nil && l.on {
-		l.recordRange(m, lo, hi)
-	}
+	m.logRange(lo, hi)
 	return m.u8[lo:hi], true
 }
 
@@ -210,39 +280,75 @@ func (m *Memory) WrittenFloat64s(lo, hi int) ([]float64, bool) {
 	if m.kind != kindF64 {
 		return nil, false
 	}
-	if l := m.undo; l != nil && l.on {
-		l.recordRange(m, lo, hi)
-	}
+	m.logRange(lo, hi)
 	return m.floats[lo:hi], true
+}
+
+// Float32s is Float64s for a memory of Float32.
+func (m *Memory) Float32s(lo, hi int) ([]float32, bool) {
+	if m.kind != kindF32 {
+		return nil, false
+	}
+	return m.f32s[lo:hi], true
+}
+
+// WrittenFloat32s is WrittenFloat64s for a memory of Float32.
+func (m *Memory) WrittenFloat32s(lo, hi int) ([]float32, bool) {
+	if m.kind != kindF32 {
+		return nil, false
+	}
+	m.logRange(lo, hi)
+	return m.f32s[lo:hi], true
+}
+
+// Int64s is Float64s for a memory of Int64: what the LAPACK pivots read.
+func (m *Memory) Int64s(lo, hi int) ([]int64, bool) {
+	if m.kind != kindI64 {
+		return nil, false
+	}
+	return m.i64s[lo:hi], true
+}
+
+// WrittenInt64s is WrittenFloat64s for a memory of Int64.
+func (m *Memory) WrittenInt64s(lo, hi int) ([]int64, bool) {
+	if m.kind != kindI64 {
+		return nil, false
+	}
+	m.logRange(lo, hi)
+	return m.i64s[lo:hi], true
 }
 
 // Written is Slice for a caller that is about to write the range of a boxed
 // memory: the old values are recorded first, when the memory is one the image
-// holds (undo.go). A typed memory has none: see CopyFrom and WrittenBytes.
+// holds (undo.go). A typed memory has none: see CopyFrom and the Written
+// accessors of each kind.
 func (m *Memory) Written(lo, hi int) []any {
 	if m.kind != kindAny {
-		panic("interp: Written of a typed Memory (use WrittenBytes, WrittenFloat64s or CopyFrom)")
+		panic("interp: Written of a typed Memory (use WrittenBytes, WrittenFloat64s, WrittenInt64s, WrittenFloat32s or CopyFrom)")
 	}
-	if l := m.undo; l != nil && l.on {
-		l.recordRange(m, lo, hi)
-	}
+	m.logRange(lo, hi)
 	return m.elems[lo:hi]
 }
 
 // CopyFrom copies n elements of src from si to m from di, as memmove does: the
 // two memories have one type, and may be one memory.
 func (m *Memory) CopyFrom(di int, src *Memory, si, n int) {
+	if m.kind == kindAny {
+		copy(m.Written(di, di+n), src.Slice(si, si+n))
+		return
+	}
+	m.logRange(di, di+n)
 	switch m.kind {
 	case kindU8:
-		d, _ := m.WrittenBytes(di, di+n)
-		s, _ := src.Bytes(si, si+n)
-		copy(d, s)
+		copy(m.u8[di:di+n], src.u8[si:si+n])
 	case kindF64:
-		d, _ := m.WrittenFloat64s(di, di+n)
-		s, _ := src.Float64s(si, si+n)
-		copy(d, s)
-	default:
-		copy(m.Written(di, di+n), src.Slice(si, si+n))
+		copy(m.floats[di:di+n], src.floats[si:si+n])
+	case kindI64:
+		copy(m.i64s[di:di+n], src.i64s[si:si+n])
+	case kindI32:
+		copy(m.i32s[di:di+n], src.i32s[si:si+n])
+	case kindF32:
+		copy(m.f32s[di:di+n], src.f32s[si:si+n])
 	}
 }
 
@@ -254,15 +360,15 @@ func (m *Memory) SetAll(es []any) {
 	}
 	switch m.kind {
 	case kindU8:
-		m.u8 = make([]uint8, len(es))
-		for i, e := range es {
-			m.u8[i], _ = e.(uint8)
-		}
+		m.u8 = unboxed[uint8](es)
 	case kindF64:
-		m.floats = make([]float64, len(es))
-		for i, e := range es {
-			m.floats[i], _ = e.(float64)
-		}
+		m.floats = unboxed[float64](es)
+	case kindI64:
+		m.i64s = unboxed[int64](es)
+	case kindI32:
+		m.i32s = unboxed[int32](es)
+	case kindF32:
+		m.f32s = unboxed[float32](es)
 	default:
 		m.elems = es
 	}

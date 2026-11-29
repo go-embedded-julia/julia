@@ -57,7 +57,6 @@ func registerBlas3[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOps
 			if err := f(blas.Side(side), blas.Uplo(uplo), tA, blas.Diag(diag), m, n, alpha, c.view(ra), lda, c.view(rb), ldb); err != nil {
 				return nil, vm.xerbla(err)
 			}
-			c.store()
 			return nil, nil
 		}
 	}
@@ -97,7 +96,6 @@ func registerBlas3[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOps
 		if err := ops.syrk(blas.Uplo(uplo), t, n, k, alpha, c.view(ra), lda, beta, c.view(rc), ldc); err != nil {
 			return nil, vm.xerbla(err)
 		}
-		c.store()
 		return nil, nil
 	}
 	// DSYMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C, LDC)
@@ -139,7 +137,6 @@ func registerBlas3[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOps
 		if err := ops.symm(blas.Side(side), blas.Uplo(uplo), m, n, alpha, c.view(ra), lda, c.view(rb), ldb, beta, c.view(rc), ldc); err != nil {
 			return nil, vm.xerbla(err)
 		}
-		c.store()
 		return nil, nil
 	}
 }

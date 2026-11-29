@@ -254,11 +254,8 @@ func TestKernelMalformedArrays(t *testing.T) {
 		"more than the memory":     arr(f64, 1, ref(good, 0), vm.newTuple([]any{int64(4)})),
 		"more than a matrix":       arr(f64, 2, ref(good, 0), vm.newTuple([]any{int64(2), int64(2)})),
 		"past the offset":          arr(f64, 1, ref(good, 2), vm.newTuple([]any{int64(2)})),
-		// (a Memory{Float64} is typed: a slot that is not a Float64, or undefined, cannot
-		// be made, so the cases of the boxed Int64 kind are the ones left)
-		"an Int64 slot that is not":        arr(core.Int64Type, 1, ref(mem(core.Int64Type, int64(1), 2.5), 0), vm.newTuple([]any{int64(2)})),
-		"an Int64 matrix slot that is not": arr(core.Int64Type, 2, ref(mem(core.Int64Type, 2.5), 0), vm.newTuple([]any{int64(1), int64(1)})),
-		"an undefined Int64 slot":          arr(core.Int64Type, 1, ref(mem(core.Int64Type, int64(1), undef), 0), vm.newTuple([]any{int64(2)})),
+		// (a Memory{Float64} or {Int64} is typed: a slot that is not one of them, or
+		// undefined, cannot be made)
 	}
 	for name, a := range cases {
 		if _, err := vm.toGo(a); !errors.Is(err, ErrKernelType) {

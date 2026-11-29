@@ -17,8 +17,10 @@ func memTypeOf(et any) *core.DataType {
 	return must(core.Apply(core.GenericMemoryType, expr.Symbol("not_atomic"), et, core.CPU)).(*core.DataType)
 }
 
-// UInt8 is typed and every other element type is not.
+// The five element types that have a typed store are typed and every other
+// element type is not.
 func TestTypedKinds(t *testing.T) {
+	typed := map[string]memKind{"UInt8": kindU8, "Float64": kindF64, "Int64": kindI64, "Int32": kindI32, "Float32": kindF32}
 	for _, c := range []struct {
 		name string
 		et   any
@@ -30,22 +32,20 @@ func TestTypedKinds(t *testing.T) {
 		{"Symbol", core.SymbolType},
 	} {
 		m := newMemoryN(memTypeOf(c.et), 3)
-		want := kindAny
-		switch c.name {
-		case "UInt8":
-			want = kindU8
-		case "Float64":
-			want = kindF64
-		}
+		want := typed[c.name] // kindAny, the zero, for the others
 		if m.kind != want || memKindOf(m.Type) != want || m.Len() != 3 {
 			t.Errorf("%s: kind %d, want %d", c.name, m.kind, want)
 		}
-		if boxed, bytes, floats := m.stores(); bytes != (want == kindU8) || floats != (want == kindF64) || boxed != (want == kindAny) {
-			t.Errorf("%s: stores boxed %v, bytes %v and floats %v", c.name, boxed, bytes, floats)
+		if got := m.held(); got != want {
+			t.Errorf("%s: the store held is of kind %d, want %d", c.name, got, want)
+		}
+		// newMemory makes the same store, from boxed values or from none
+		if e := newMemory(m.Type, nil); e.kind != want || e.held() != want || e.Len() != 0 {
+			t.Errorf("%s: an empty memory: kind %d, store %d", c.name, e.kind, e.held())
 		}
 	}
-	if len(typedKinds) != 2 {
-		t.Errorf("%d typed kinds, want 2: UInt8 and Float64", len(typedKinds))
+	if len(typedKinds) != len(typed) {
+		t.Errorf("%d typed kinds, want %d", len(typedKinds), len(typed))
 	}
 	// a type that is no memory type, and no type
 	if memKindOf(core.Int64Type) != kindAny || memKindOf(nil) != kindAny {
@@ -90,7 +90,7 @@ func TestTypedMemoryAccessors(t *testing.T) {
 		t.Errorf("SetAll: %v", m.All())
 	}
 	m.SetAll(nil)
-	if _, bytes, _ := m.stores(); m.Len() != 0 || !bytes {
+	if m.Len() != 0 || m.held() != kindU8 {
 		t.Error("SetAll of nothing")
 	}
 	// a boxed memory has no bytes, and Written is for boxed memories
@@ -112,7 +112,7 @@ func TestTypedMemoryAccessors(t *testing.T) {
 	// a UInt8 memory made empty is typed, with a store of its own
 	if e := newMemory(memUInt8Type, nil); e.kind != kindU8 || e.Len() != 0 {
 		t.Errorf("an empty typed memory: kind %d, %d elements", e.kind, e.Len())
-	} else if _, bytes, _ := e.stores(); !bytes {
+	} else if e.held() != kindU8 {
 		t.Error("an empty typed memory has no store of bytes")
 	}
 }
@@ -185,7 +185,7 @@ func TestTypedMemoryFloat64(t *testing.T) {
 	}()
 	if e := newMemory(memF64Type, nil); e.kind != kindF64 || e.Len() != 0 {
 		t.Errorf("an empty typed memory: %d %d", e.kind, e.Len())
-	} else if _, _, floats := e.stores(); !floats {
+	} else if e.held() != kindF64 {
 		t.Error("an empty typed memory has no store of floats")
 	}
 }
