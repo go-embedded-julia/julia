@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-embedded-julia/julia/core"
@@ -249,6 +250,34 @@ func TestNativeCaseMapAgainstTheJuliaBody(t *testing.T) {
 		}
 	}
 	nativesDisabled.Store(false)
+	// the native is the one found for the image's methods (file, line, hash): the
+	// julia body runs this in half a minute and more, the native in a millisecond
+	for _, f := range []string{"uppercase", "lowercase"} {
+		r := k.Eval(ctx, f+`(repeat("Héllo wörld ", 8000)); nothing`)
+		if r.Err != nil || r.Elapsed > 3*time.Second {
+			t.Errorf("%s of 96 000 characters: %v in %v, the native is not the one in use", f, r.Err, r.Elapsed)
+		}
+	}
+}
+
+// The registry holds the two case maps at the lines of julia 1.12.6's
+// strings/unicode.jl, and each answers for its function.
+func TestNativeCaseMapsAreRegistered(t *testing.T) {
+	for line, c := range map[int32]struct{ in, want string }{640: {"aé ß", "AÉ ẞ"}, 656: {"AÉ ẞ", "aé ß"}} {
+		n := 0
+		for _, s := range natives {
+			if s.line != line || s.file != "strings/unicode.jl" {
+				continue
+			}
+			n++
+			if v, handled, err := s.fn(nil, []any{c.in}); s.nargs != 2 || len(s.body) != 64 || !handled || err != nil || v != c.want {
+				t.Errorf("line %d: nargs %d, hash %q, %v %v %v, want %q", line, s.nargs, s.body, v, handled, err, c.want)
+			}
+		}
+		if n != 1 {
+			t.Errorf("unicode.jl:%d: %d natives", line, n)
+		}
+	}
 }
 
 func evalValue(k *Kernel, ctx context.Context, src string) string {
