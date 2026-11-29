@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("h\xc3\xa9llo W\xc3\x96RLD")
+uint8(2)
+uint8(7)

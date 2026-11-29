@@ -7,9 +7,11 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 	"weak"
 
 	"github.com/go-embedded-julia/julia/core"
+	"github.com/go-embedded-julia/julia/internal/utf8proc"
 )
 
 // Native stand-ins for two Base methods whose julia body is what julia itself
@@ -54,6 +56,63 @@ var natives = []nativeSpec{
 	{"array.jl", 1226, 3, "a9f1629e8f277fcc13421605c749b0120750aff40b92acd87c7909f15f6c984c", nativeDeleteEnd},
 	// essentials.jl:730, reinterpret(::Type{Out}, x) where {Out}
 	{"essentials.jl", 730, 3, "a1fbc11c0bf724582fff987ac554d94d596d061e8c2e311ccdcbb283f78987ea", nativeReinterpret},
+	// strings/unicode.jl:640 and :656, uppercase and lowercase of an AbstractString
+	{"strings/unicode.jl", 640, 2, "7e769ec8fd83c9f793a73f617de43596264ec781119240d4581a8831a885189e", nativeCaseMap(utf8proc.ToUpper)},
+	{"strings/unicode.jl", 656, 2, "23e02162ddd4280996a49e77a7a628ff91e0f144e92d1c98e100cea35a177a04", nativeCaseMap(utf8proc.ToLower)},
+}
+
+// nativeCaseMap is uppercase(s::AbstractString) and lowercase(s) of
+// strings/unicode.jl:640 and :656 for a String or a SubString{String}: their
+// body is `map(f, s)` (strings/basic.jl:665), a julia loop that costs about 600
+// calls per character here and that julia compiles. For each character c of a
+// valid UTF-8 string, f(c) is `'a' <= c <= 'z' ? c - 0x20 : c` within ASCII and
+// utf8proc_toupper(c) outside it (lowercase alike), which internal/utf8proc's
+// table answers for both: m. A string that is not valid UTF-8, whose bytes
+// julia iterates as malformed characters, is the body's.
+func nativeCaseMap(m func(int32) int32) nativeFn {
+	return func(vm *VM, args []any) (any, bool, error) {
+		if len(args) != 1 {
+			return nil, false, nil
+		}
+		s, ok := utf8Source(args[0])
+		if !ok || !utf8.ValidString(s) {
+			return nil, false, nil
+		}
+		var b strings.Builder
+		b.Grow(len(s) + len(s)/8)
+		for i := 0; i < len(s); {
+			if c := s[i]; c < utf8.RuneSelf {
+				b.WriteByte(byte(m(int32(c))))
+				i++
+				continue
+			}
+			r, size := utf8.DecodeRuneInString(s[i:])
+			b.WriteRune(rune(m(int32(r))))
+			i += size
+		}
+		return b.String(), true, nil
+	}
+}
+
+// utf8Source is the bytes of a String or of a SubString{String} (its string, its
+// offset and its number of code units).
+func utf8Source(v any) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		return x, true
+	case *Struct:
+		if x.Type.Name.Name != "SubString" || x.Type.Name.Module != "Base" || len(x.Fields) != 3 {
+			return "", false
+		}
+		s, ok1 := x.Fields[0].(string)
+		off, ok2 := x.Fields[1].(int64)
+		n, ok3 := x.Fields[2].(int64)
+		if !ok1 || !ok2 || !ok3 || off < 0 || n < 0 || off > int64(len(s)) || n > int64(len(s))-off {
+			return "", false
+		}
+		return s[off : off+n], true
+	}
+	return "", false
 }
 
 // bodyHash is the hash of a lambda's lowered statements.
