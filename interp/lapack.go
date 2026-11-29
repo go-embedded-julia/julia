@@ -32,9 +32,10 @@ import (
 //     written, as OpenBLAS's interface/lapack/*.c does (xerbla, then *Info = -info);
 //     julia's chkargsok then raises ArgumentError.
 //
-// The pivots ipiv are a Vector{BlasInt}, a Memory of Int64 that keeps boxed
-// values: getrf writes them (the old ones recorded first for the undo log, by
-// Memory.Set), getrs reads them, 1-based as in LAPACK and as go-blas keeps them.
+// The pivots ipiv are a Vector{BlasInt}, a Memory of Int64 with a typed store
+// (#81): getrf writes them in place (the old ones recorded first for the undo
+// log, by Memory.WrittenInt64s), getrs reads them, 1-based as in LAPACK and as
+// go-blas keeps them. pivots_64.go hands go-blas the live store, with no copy.
 
 // pivots is an Int64 array argument: the memory a pointer points into, the
 // element it starts at and how many elements the call reads or writes.
@@ -60,25 +61,6 @@ func pivotArg(v any, ext int) (pivots, error) {
 	}
 	start := int(min(p.Off/8, int64(m.Len())))
 	return pivots{m, start, max(0, min(ext, m.Len()-start))}, nil
-}
-
-// read is the pivots as ints; an element that is not an Int64 reads as 0.
-func (p pivots) read() []int {
-	out := make([]int, p.ext)
-	for i := range out {
-		if v, ok := p.mem.Get(p.start + i).(int64); ok {
-			out[i] = int(v)
-		}
-	}
-	return out
-}
-
-// write stores ipiv as the elements of the array, through Memory.Set, which logs
-// the old value for Kernel.Reset.
-func (p pivots) write(ipiv []int) {
-	for i, v := range ipiv {
-		p.mem.Set(p.start+i, int64(v))
-	}
 }
 
 // pivotExt is the number of pivots of a getrf of an m x n matrix.
@@ -155,7 +137,6 @@ func registerLapack[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOp
 			}
 			copy(dst[j*ldb+lo:j*ldb+hi], src[j*lda+lo:j*lda+hi])
 		}
-		c.store()
 		return nil, nil
 	}
 	// DGETRF(M, N, A, LDA, IPIV, INFO)
@@ -180,7 +161,7 @@ func registerLapack[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOp
 		}
 		c.written(ra)
 		c.load()
-		ipiv := piv.read()
+		ipiv, flush := piv.out()
 		info, err := ops.getrf(m, n, c.view(ra), lda, ipiv)
 		if err != nil {
 			if info, err = vm.lapackInfo(err); err != nil {
@@ -188,8 +169,7 @@ func registerLapack[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOp
 			}
 			return nil, vm.setInfo(a[5], info)
 		}
-		c.store()
-		piv.write(ipiv)
+		flush()
 		return nil, vm.setInfo(a[5], info)
 	}
 	// DGETRS(TRANS, N, NRHS, A, LDA, IPIV, B, LDB, INFO)
@@ -224,9 +204,6 @@ func registerLapack[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOp
 		if err != nil {
 			return nil, err
 		}
-		if info == 0 {
-			c.store()
-		}
 		return nil, vm.setInfo(a[8], info)
 	}
 	// DPOTRF(UPLO, N, A, LDA, INFO)
@@ -252,9 +229,7 @@ func registerLapack[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOp
 			if info, err = vm.lapackInfo(err); err != nil {
 				return nil, err
 			}
-			return nil, vm.setInfo(a[4], info)
 		}
-		c.store()
 		return nil, vm.setInfo(a[4], info)
 	}
 	// DPOTRS(UPLO, N, NRHS, A, LDA, B, LDB, INFO)
@@ -284,9 +259,6 @@ func registerLapack[T blasFloat](fns map[expr.Symbol]shim, p string, ops *blasOp
 		info, err := vm.lapackInfo(ops.potrs(blas.Uplo(uplo), n, nrhs, c.view(ra), lda, c.view(rb), ldb))
 		if err != nil {
 			return nil, err
-		}
-		if info == 0 {
-			c.store()
 		}
 		return nil, vm.setInfo(a[7], info)
 	}

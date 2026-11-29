@@ -234,30 +234,14 @@ func (vm *VM) arrayToGo(a *Struct) (any, bool) {
 		}
 		return Matrix[float64]{Rows: dims[0], Cols: dims[1], Data: data}, true
 	case any(core.Int64Type):
-		data, ok := copyElems[int64](ref.Mem.Slice(ref.Off, ref.Off+n))
-		if !ok {
-			return nil, false
-		}
+		is, _ := ref.Mem.Int64s(ref.Off, ref.Off+n) // a Memory{Int64} is typed
+		data := slices.Clone(is)
 		if nd == 1 {
 			return data, true
 		}
 		return Matrix[int64]{Rows: dims[0], Cols: dims[1], Data: data}, true
 	}
 	return nil, false
-}
-
-// copyElems is the elements of a julia memory as a Go slice; false when one is
-// not a T (an undefined slot).
-func copyElems[T any](elems []any) ([]T, bool) {
-	out := make([]T, len(elems))
-	for i, e := range elems {
-		x, ok := e.(T)
-		if !ok {
-			return nil, false
-		}
-		out[i] = x
-	}
-	return out, true
 }
 
 // fromGo is a Go value of the table as a julia value.
@@ -267,8 +251,8 @@ func (vm *VM) fromGo(v any) (any, error) {
 		return int64(x), nil
 	case int64, float64, bool, string:
 		return x, nil
-	// Every size is checked BEFORE toAny boxes the slice: a refused slice must
-	// cost a few words, not len(x) interface values and their boxed elements.
+	// Every size is checked BEFORE the memory is made: a refused slice must
+	// cost a few words, not len(x) elements.
 	case []float64:
 		if err := vm.checkArraySize(len(x)); err != nil {
 			return nil, err
@@ -278,7 +262,7 @@ func (vm *VM) fromGo(v any) (any, error) {
 		if err := vm.checkArraySize(len(x)); err != nil {
 			return nil, err
 		}
-		return vm.newVector(core.Int64Type, toAny(x)), nil
+		return vm.newVectorOver(core.Int64Type, intMemory(x)), nil
 	case Matrix[float64]:
 		if err := vm.checkMatrix("Matrix[float64]", x.Rows, x.Cols, len(x.Data)); err != nil {
 			return nil, err
@@ -288,17 +272,9 @@ func (vm *VM) fromGo(v any) (any, error) {
 		if err := vm.checkMatrix("Matrix[int64]", x.Rows, x.Cols, len(x.Data)); err != nil {
 			return nil, err
 		}
-		return vm.newMatrixOf(core.Int64Type, toAny(x.Data), x.Rows, x.Cols), nil
+		return vm.newMatrixOver(core.Int64Type, intMemory(x.Data), x.Rows, x.Cols), nil
 	}
 	return nil, &ConversionError{Go: fmt.Sprintf("%T", v)}
-}
-
-func toAny[T any](xs []T) []any {
-	out := make([]any, len(xs))
-	for i, x := range xs {
-		out[i] = x
-	}
-	return out
 }
 
 // checkMatrix is the shape and size of a Matrix of rows by cols over n
@@ -328,12 +304,6 @@ func (vm *VM) checkArraySize(n int) error {
 	return nil
 }
 
-// newMatrixOf is a Matrix{elem} of rows by cols over the elements, column-major;
-// checkMatrix has been asked first.
-func (vm *VM) newMatrixOf(elem *core.DataType, elems []any, rows, cols int) any {
-	return vm.newMatrixOver(elem, newMemory(memoryTypeOf(elem), elems), rows, cols)
-}
-
 // newMatrixOver is a Matrix{elem} of rows by cols over mem.
 func (vm *VM) newMatrixOver(elem *core.DataType, mem *Memory, rows, cols int) any {
 	rt := must(core.Apply(core.GenericMemoryRefType, expr.Symbol("not_atomic"), elem, core.CPU)).(*core.DataType)
@@ -347,6 +317,14 @@ func (vm *VM) newMatrixOver(elem *core.DataType, mem *Memory, rows, cols int) an
 // memoryTypeOf is Memory{elem}.
 func memoryTypeOf(elem any) *core.DataType {
 	return must(core.Apply(core.GenericMemoryType, expr.Symbol("not_atomic"), elem, core.CPU)).(*core.DataType)
+}
+
+// intMemory is a Memory{Int64} holding a copy of xs, with no boxing of an element.
+func intMemory(xs []int64) *Memory {
+	m := newMemoryN(memoryTypeOf(core.Int64Type), len(xs))
+	is, _ := m.Int64s(0, len(xs)) // a Memory{Int64} is typed
+	copy(is, xs)
+	return m
 }
 
 // floatMemory is a Memory{Float64} holding a copy of xs, made with no boxing of
