@@ -175,7 +175,7 @@ jobs:
           go-version: '1.27.4'
       - run: CGO_ENABLED=0 GOOS=js GOARCH=wasm go build ./...
       - run: CGO_ENABLED=0 GOOS=wasip1 GOARCH=wasm go build ./...
-      - run: go install github.com/tetratelabs/wazero/cmd/wazero@v1.12.0
+      - run: go -C "${{ github.workspace }}/tools/wazero" install github.com/tetratelabs/wazero/cmd/wazero
       - name: Test under wazero
         env:
           GOWASIRUNTIME: wazero
@@ -217,7 +217,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.4'
-      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+      - run: go -C "${{ github.workspace }}/tools/govulncheck" install golang.org/x/vuln/cmd/govulncheck
       - run: "$(go env GOPATH)/bin/govulncheck ./..."
 
   # A short run of every fuzz target (the parser is an attack surface: a
