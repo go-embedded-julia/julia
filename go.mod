@@ -7,7 +7,7 @@ require (
 	github.com/go-blas/blas v0.9.1
 	github.com/go-regexp/pcre2 v0.1.0
 	github.com/spf13/cobra v1.10.2
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 )
 
 require (
