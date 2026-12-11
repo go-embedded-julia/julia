@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: Cache key
         id: key
         run: echo "hash=${{ hashFiles('**/*.go', 'go.mod', 'interp/boot/**') }}" >> "$GITHUB_OUTPUT"
@@ -122,7 +122,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: Cache key
         id: key
         run: echo "hash=${{ hashFiles('**/*.go', 'go.mod', 'interp/boot/**') }}" >> "$GITHUB_OUTPUT"
