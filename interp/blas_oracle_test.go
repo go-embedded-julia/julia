@@ -288,3 +288,29 @@ func TestFirstMatrixProductOnBase(t *testing.T) {
 		t.Errorf("value %q, want %q", r.Value, want)
 	}
 }
+
+// Issue #120, end to end: `rand(100,100) * rand(100,100); nothing` failed on
+// the Base image with "llvmcall requires the compiler". The pieces were fixed
+// separately (the XoshiroSimd llvmcalls, #125; the @generated bodies that seed
+// the generator through SHA, #128); this runs the issue's literal cell, then a
+// seeded product checked against a plain sum, so that a regression in either
+// piece shows here. The wall time is logged, not asserted (Steps stays 0
+// without a MaxSteps budget, so it is not logged).
+func TestRandMatrixProductOnBase(t *testing.T) {
+	k := baseKernel(t)
+	ctx := context.Background()
+	opts := CellOptions{Timeout: -1}
+	r := k.EvalWith(ctx, `rand(100,100) * rand(100,100); nothing`, opts)
+	if r.Err != nil {
+		t.Fatalf("the repro of #120: %v", r.Err)
+	}
+	t.Logf("rand(100,100) * rand(100,100); nothing: %v", r.Elapsed)
+	r = k.EvalWith(ctx, `using Random; A = rand(Xoshiro(42),100,100); B = rand(Xoshiro(7),100,100); C = A*B; (size(C), all(isfinite, C), C ≈ [sum(A[i,k]*B[k,j] for k in 1:100) for i in 1:100, j in 1:100])`, opts)
+	if r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	t.Logf("seeded product: %v", r.Elapsed)
+	if want := "((100, 100), true, true)"; r.Value != want {
+		t.Errorf("value %q, want %q", r.Value, want)
+	}
+}
