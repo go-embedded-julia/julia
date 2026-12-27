@@ -32,8 +32,16 @@ type Memory struct {
 	i64s []int64
 	i32s []int32
 	f32s []float32
-	kind memKind
-	id   uint64 // its object id (objectid.go)
+	// i8s, i16s, u16s, u32s, u64s and bools hold those of the kinds kindI8,
+	// kindI16, kindU16, kindU32, kindU64 and kindBool
+	i8s   []int8
+	i16s  []int16
+	u16s  []uint16
+	u32s  []uint32
+	u64s  []uint64
+	bools []bool
+	kind  memKind
+	id    uint64 // its object id (objectid.go)
 	// undo is the log of the VM that loaded this memory from an image, nil for
 	// a memory a cell made (undo.go).
 	undo *undoLog
@@ -45,12 +53,18 @@ type Memory struct {
 type memKind uint8
 
 const (
-	kindAny memKind = iota // []any, the boxed values
-	kindU8                 // []uint8
-	kindF64                // []float64
-	kindI64                // []int64
-	kindI32                // []int32
-	kindF32                // []float32
+	kindAny  memKind = iota // []any, the boxed values
+	kindU8                  // []uint8
+	kindF64                 // []float64
+	kindI64                 // []int64
+	kindI32                 // []int32
+	kindF32                 // []float32
+	kindI8                  // []int8
+	kindI16                 // []int16
+	kindU16                 // []uint16
+	kindU32                 // []uint32
+	kindU64                 // []uint64
+	kindBool                // []bool
 )
 
 // typedKinds is the table of element types that have a typed store. Adding a
@@ -65,6 +79,12 @@ var typedKinds = map[any]memKind{
 	core.Int64Type:   kindI64,
 	core.Int32Type:   kindI32,
 	core.Float32Type: kindF32,
+	core.Int8Type:    kindI8,
+	core.Int16Type:   kindI16,
+	core.UInt16Type:  kindU16,
+	core.UInt32Type:  kindU32,
+	core.UInt64Type:  kindU64,
+	core.BoolType:    kindBool,
 }
 
 // memKindOf is the kind of the memory type t.
@@ -89,6 +109,18 @@ func (m *Memory) held() memKind {
 		return kindI32
 	case m.f32s != nil:
 		return kindF32
+	case m.i8s != nil:
+		return kindI8
+	case m.i16s != nil:
+		return kindI16
+	case m.u16s != nil:
+		return kindU16
+	case m.u32s != nil:
+		return kindU32
+	case m.u64s != nil:
+		return kindU64
+	case m.bools != nil:
+		return kindBool
 	}
 	return kindAny
 }
@@ -128,6 +160,18 @@ func newMemory(t *core.DataType, elems []any) *Memory {
 		m.i32s = unboxed[int32](elems)
 	case kindF32:
 		m.f32s = unboxed[float32](elems)
+	case kindI8:
+		m.i8s = unboxed[int8](elems)
+	case kindI16:
+		m.i16s = unboxed[int16](elems)
+	case kindU16:
+		m.u16s = unboxed[uint16](elems)
+	case kindU32:
+		m.u32s = unboxed[uint32](elems)
+	case kindU64:
+		m.u64s = unboxed[uint64](elems)
+	case kindBool:
+		m.bools = unboxed[bool](elems)
 	default:
 		m.elems = elems
 	}
@@ -149,6 +193,18 @@ func newMemoryN(t *core.DataType, n int) *Memory {
 		return &Memory{Type: t, kind: k, i32s: make([]int32, n)}
 	case kindF32:
 		return &Memory{Type: t, kind: k, f32s: make([]float32, n)}
+	case kindI8:
+		return &Memory{Type: t, kind: k, i8s: make([]int8, n)}
+	case kindI16:
+		return &Memory{Type: t, kind: k, i16s: make([]int16, n)}
+	case kindU16:
+		return &Memory{Type: t, kind: k, u16s: make([]uint16, n)}
+	case kindU32:
+		return &Memory{Type: t, kind: k, u32s: make([]uint32, n)}
+	case kindU64:
+		return &Memory{Type: t, kind: k, u64s: make([]uint64, n)}
+	case kindBool:
+		return &Memory{Type: t, kind: k, bools: make([]bool, n)}
 	}
 	return &Memory{Type: t, elems: make([]any, n)}
 }
@@ -166,6 +222,18 @@ func (m *Memory) Len() int {
 		return len(m.i32s)
 	case kindF32:
 		return len(m.f32s)
+	case kindI8:
+		return len(m.i8s)
+	case kindI16:
+		return len(m.i16s)
+	case kindU16:
+		return len(m.u16s)
+	case kindU32:
+		return len(m.u32s)
+	case kindU64:
+		return len(m.u64s)
+	case kindBool:
+		return len(m.bools)
 	}
 	return len(m.elems)
 }
@@ -185,6 +253,18 @@ func (m *Memory) Get(i int) any {
 		return m.i32s[i]
 	case kindF32:
 		return m.f32s[i]
+	case kindI8:
+		return m.i8s[i]
+	case kindI16:
+		return m.i16s[i]
+	case kindU16:
+		return m.u16s[i]
+	case kindU32:
+		return m.u32s[i]
+	case kindU64:
+		return m.u64s[i]
+	case kindBool:
+		return m.bools[i]
 	}
 	return m.elems[i]
 }
@@ -205,6 +285,18 @@ func (m *Memory) Set(i int, v any) {
 		m.i32s[i] = v.(int32)
 	case kindF32:
 		m.f32s[i] = v.(float32)
+	case kindI8:
+		m.i8s[i] = v.(int8)
+	case kindI16:
+		m.i16s[i] = v.(int16)
+	case kindU16:
+		m.u16s[i] = v.(uint16)
+	case kindU32:
+		m.u32s[i] = v.(uint32)
+	case kindU64:
+		m.u64s[i] = v.(uint64)
+	case kindBool:
+		m.bools[i] = v.(bool)
 	default:
 		m.elems[i] = v
 	}
@@ -227,6 +319,18 @@ func (m *Memory) Slice(lo, hi int) []any {
 		return boxed(m.i32s[lo:hi])
 	case kindF32:
 		return boxed(m.f32s[lo:hi])
+	case kindI8:
+		return boxed(m.i8s[lo:hi])
+	case kindI16:
+		return boxed(m.i16s[lo:hi])
+	case kindU16:
+		return boxed(m.u16s[lo:hi])
+	case kindU32:
+		return boxed(m.u32s[lo:hi])
+	case kindU64:
+		return boxed(m.u64s[lo:hi])
+	case kindBool:
+		return boxed(m.bools[lo:hi])
 	}
 	return m.elems[lo:hi]
 }
@@ -349,6 +453,18 @@ func (m *Memory) CopyFrom(di int, src *Memory, si, n int) {
 		copy(m.i32s[di:di+n], src.i32s[si:si+n])
 	case kindF32:
 		copy(m.f32s[di:di+n], src.f32s[si:si+n])
+	case kindI8:
+		copy(m.i8s[di:di+n], src.i8s[si:si+n])
+	case kindI16:
+		copy(m.i16s[di:di+n], src.i16s[si:si+n])
+	case kindU16:
+		copy(m.u16s[di:di+n], src.u16s[si:si+n])
+	case kindU32:
+		copy(m.u32s[di:di+n], src.u32s[si:si+n])
+	case kindU64:
+		copy(m.u64s[di:di+n], src.u64s[si:si+n])
+	case kindBool:
+		copy(m.bools[di:di+n], src.bools[si:si+n])
 	}
 }
 
@@ -369,6 +485,18 @@ func (m *Memory) SetAll(es []any) {
 		m.i32s = unboxed[int32](es)
 	case kindF32:
 		m.f32s = unboxed[float32](es)
+	case kindI8:
+		m.i8s = unboxed[int8](es)
+	case kindI16:
+		m.i16s = unboxed[int16](es)
+	case kindU16:
+		m.u16s = unboxed[uint16](es)
+	case kindU32:
+		m.u32s = unboxed[uint32](es)
+	case kindU64:
+		m.u64s = unboxed[uint64](es)
+	case kindBool:
+		m.bools = unboxed[bool](es)
 	default:
 		m.elems = es
 	}

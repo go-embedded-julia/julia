@@ -145,14 +145,92 @@ func TestTypedMemoryFloat32Bits(t *testing.T) {
 	}
 }
 
-// What the table says: UInt8, Float64, Int64, Int32 and Float32 have a store of
-// their own, the other isbits kinds are boxed still (#81).
-func TestTypedKindsStillBoxed(t *testing.T) {
-	for name, et := range map[string]any{"Int8": core.Int8Type, "Int16": core.Int16Type, "UInt16": core.UInt16Type, "UInt32": core.UInt32Type, "UInt64": core.UInt64Type, "Bool": core.BoolType} {
-		if m := newMemoryN(memTypeOf(et), 1); m.kind != kindAny || m.held() != kindAny {
-			t.Errorf("%s: kind %d", name, m.kind)
+// Int8, Int16, UInt16, UInt32, UInt64 and Bool have a store of their own too,
+// reached through Get and Set only (#81): each extreme of the type survives.
+func TestTypedMemorySmallIntsAndBool(t *testing.T) {
+	checkTypedKind(t, typedCase[int8]{"Int8", memTypeOf(core.Int8Type), kindI8, [3]int8{math.MinInt8, -1, math.MaxInt8}, nil, nil})
+	checkTypedKind(t, typedCase[int16]{"Int16", memTypeOf(core.Int16Type), kindI16, [3]int16{math.MinInt16, 300, math.MaxInt16}, nil, nil})
+	checkTypedKind(t, typedCase[uint16]{"UInt16", memTypeOf(core.UInt16Type), kindU16, [3]uint16{1, 0x8000, math.MaxUint16}, nil, nil})
+	checkTypedKind(t, typedCase[uint32]{"UInt32", memTypeOf(core.UInt32Type), kindU32, [3]uint32{1, 0x8000_0000, math.MaxUint32}, nil, nil})
+	checkTypedKind(t, typedCase[uint64]{"UInt64", memTypeOf(core.UInt64Type), kindU64, [3]uint64{1, 1 << 63, math.MaxUint64}, nil, nil})
+	// a Bool has two values: the third repeats one, so that CopyFrom still shows
+	checkTypedKind(t, typedCase[bool]{"Bool", memTypeOf(core.BoolType), kindBool, [3]bool{true, false, true}, nil, nil})
+}
+
+// Get and Slice of a small kind read its own store. The boxed store of the
+// memory is filled by hand with a decoy (no constructor does it), so a case
+// that no longer matches its kind reads the decoy, and an assertion says so,
+// instead of an index out of range in a nil elems that would hide what the
+// case is for.
+func TestTypedMemorySmallKindsReadTheirStore(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		typ  *core.DataType
+		v    []any
+	}{
+		{"Int8", core.Int8Type, []any{int8(math.MinInt8), int8(math.MaxInt8)}},
+		{"Int16", core.Int16Type, []any{int16(math.MinInt16), int16(math.MaxInt16)}},
+		{"UInt16", core.UInt16Type, []any{uint16(1), uint16(math.MaxUint16)}},
+		{"UInt32", core.UInt32Type, []any{uint32(1), uint32(math.MaxUint32)}},
+		{"UInt64", core.UInt64Type, []any{uint64(1), uint64(math.MaxUint64)}},
+		{"Bool", core.BoolType, []any{true, false}},
+	} {
+		m := newMemory(memTypeOf(c.typ), c.v)
+		m.elems = []any{"decoy", "decoy"}
+		for i, want := range c.v {
+			if got := m.Get(i); got != want {
+				t.Errorf("%s: Get(%d) = %v, want %v", c.name, i, got, want)
+			}
+		}
+		if got := m.Slice(0, 2); !slices.Equal(got, c.v) {
+			t.Errorf("%s: Slice = %v, want %v", c.name, got, c.v)
 		}
 	}
+}
+
+// Julia code reads and writes the six kinds through Base's Array: a zeroed
+// memory, an extreme stored and read back, a copy and a sum.
+func TestTypedMemorySmallKindsOnBase(t *testing.T) {
+	k := baseKernel(t)
+	evalOK(t, k, "a = zeros(Int8, 3); a[2] = typemin(Int8); a", "Int8[0, -128, 0]")
+	evalOK(t, k, "b = fill(typemax(Int16), 2); copy(b)", "Int16[32767, 32767]")
+	evalOK(t, k, "c = UInt16[1, 0xffff]; c[1] + c[2]", "0x0000")
+	evalOK(t, k, "d = UInt32[7, typemax(UInt32)]; d[end]", "0xffffffff")
+	evalOK(t, k, "e = UInt64[1, 2, 3]; sum(e)", "0x0000000000000006")
+	evalOK(t, k, "f = falses(0); g = Bool[true, false, true]; count(g)", "2")
+	evalOK(t, k, "h = Vector{Bool}(undef, 2); fill!(h, true); h", "Bool[1, 1]")
+	for _, name := range []string{"a", "b", "c", "d", "e", "g", "h"} {
+		arr, _ := k.global(name)
+		if m := arr.(*Struct).Fields[0].(*MemoryRef).Mem; m.kind == kindAny || m.held() != m.kind {
+			t.Errorf("%s: kind %d, store %d", name, m.kind, m.held())
+		}
+	}
+}
+
+// The kinds are distinct: a UInt64 memory holding 2^63 is no Int64 one, a Bool
+// memory is no UInt8 one, and a value of the wrong Go type is refused by Set,
+// as memoryrefset! has refused it before (a typeassert panic, not a silent
+// conversion).
+func TestTypedMemorySmallKindsAreDistinct(t *testing.T) {
+	u := newMemory(memTypeOf(core.UInt64Type), []any{uint64(1 << 63)})
+	if _, ok := u.Int64s(0, 1); ok {
+		t.Error("a UInt64 memory answers Int64s")
+	}
+	if u.Get(0) != any(uint64(1<<63)) {
+		t.Errorf("UInt64: %v", u.Get(0))
+	}
+	b := newMemory(memTypeOf(core.BoolType), []any{true})
+	if _, ok := b.Bytes(0, 1); ok {
+		t.Error("a Bool memory answers Bytes")
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("Set of an Int64 into an Int8 memory")
+			}
+		}()
+		newMemoryN(memTypeOf(core.Int8Type), 1).Set(0, int64(1))
+	}()
 }
 
 // Mutation check: an Int64 memory that falls back to boxing, whatever the cause
