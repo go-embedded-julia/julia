@@ -157,6 +157,37 @@ func TestTypedMemorySmallIntsAndBool(t *testing.T) {
 	checkTypedKind(t, typedCase[bool]{"Bool", memTypeOf(core.BoolType), kindBool, [3]bool{true, false, true}, nil, nil})
 }
 
+// Get and Slice of a small kind read its own store. The boxed store of the
+// memory is filled by hand with a decoy (no constructor does it), so a case
+// that no longer matches its kind reads the decoy, and an assertion says so,
+// instead of an index out of range in a nil elems that would hide what the
+// case is for.
+func TestTypedMemorySmallKindsReadTheirStore(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		typ  *core.DataType
+		v    []any
+	}{
+		{"Int8", core.Int8Type, []any{int8(math.MinInt8), int8(math.MaxInt8)}},
+		{"Int16", core.Int16Type, []any{int16(math.MinInt16), int16(math.MaxInt16)}},
+		{"UInt16", core.UInt16Type, []any{uint16(1), uint16(math.MaxUint16)}},
+		{"UInt32", core.UInt32Type, []any{uint32(1), uint32(math.MaxUint32)}},
+		{"UInt64", core.UInt64Type, []any{uint64(1), uint64(math.MaxUint64)}},
+		{"Bool", core.BoolType, []any{true, false}},
+	} {
+		m := newMemory(memTypeOf(c.typ), c.v)
+		m.elems = []any{"decoy", "decoy"}
+		for i, want := range c.v {
+			if got := m.Get(i); got != want {
+				t.Errorf("%s: Get(%d) = %v, want %v", c.name, i, got, want)
+			}
+		}
+		if got := m.Slice(0, 2); !slices.Equal(got, c.v) {
+			t.Errorf("%s: Slice = %v, want %v", c.name, got, c.v)
+		}
+	}
+}
+
 // Julia code reads and writes the six kinds through Base's Array: a zeroed
 // memory, an extreme stored and read back, a copy and a sum.
 func TestTypedMemorySmallKindsOnBase(t *testing.T) {
