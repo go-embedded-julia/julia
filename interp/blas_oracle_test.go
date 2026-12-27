@@ -293,8 +293,8 @@ func TestFirstMatrixProductOnBase(t *testing.T) {
 // the Base image with "llvmcall requires the compiler". The pieces were fixed
 // separately (the XoshiroSimd llvmcalls, #125; the @generated bodies that seed
 // the generator through SHA, #128); this runs the issue's literal cell, then a
-// seeded product checked against a plain sum, so that a regression in either
-// piece shows here. The wall time is logged, not asserted (Steps stays 0
+// seeded product checked against a plain sum, then seeded bulk numbers
+// against julia's own, so that a regression in either piece shows here. The wall time is logged, not asserted (Steps stays 0
 // without a MaxSteps budget, so it is not logged).
 func TestRandMatrixProductOnBase(t *testing.T) {
 	k := baseKernel(t)
@@ -312,5 +312,16 @@ func TestRandMatrixProductOnBase(t *testing.T) {
 	t.Logf("seeded product: %v", r.Elapsed)
 	if want := "((100, 100), true, true)"; r.Value != want {
 		t.Errorf("value %q, want %q", r.Value, want)
+	}
+	// The product above is checked against itself, so it cannot see a wrong
+	// stream; this pins the seeded bulk numbers to julia 1.12.6's
+	// (testdata/staged.golden, "seed! 42 bulk"), through the same SHA seeding
+	// and SIMD fill.
+	r = k.EvalWith(ctx, `Random.seed!(42); (rand(1000)[500], rand(1000)[end])`, opts)
+	if r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	if want := "(0.18384718496085528, 0.12203656948721786)"; r.Value != want {
+		t.Errorf("seeded bulk %q, want %q (julia 1.12.6)", r.Value, want)
 	}
 }
