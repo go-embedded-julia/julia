@@ -54,7 +54,10 @@ jobs:
   pr:
     name: base tests (prebuilt image)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # The cache key hashes every .go file, so most PRs rebuild the image
+    # (up to its own 30 min bound) before the tests run; on #145 that was
+    # 33.5 of 40 minutes, the matrix product test alone taking 461 s.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
