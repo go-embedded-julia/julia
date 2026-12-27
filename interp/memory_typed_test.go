@@ -17,10 +17,13 @@ func memTypeOf(et any) *core.DataType {
 	return must(core.Apply(core.GenericMemoryType, expr.Symbol("not_atomic"), et, core.CPU)).(*core.DataType)
 }
 
-// The five element types that have a typed store are typed and every other
-// element type is not.
+// The eleven element types that have a typed store are typed and every other
+// element type (Float16, Char, the references, the singletons) is not.
 func TestTypedKinds(t *testing.T) {
-	typed := map[string]memKind{"UInt8": kindU8, "Float64": kindF64, "Int64": kindI64, "Int32": kindI32, "Float32": kindF32}
+	typed := map[string]memKind{
+		"UInt8": kindU8, "Float64": kindF64, "Int64": kindI64, "Int32": kindI32, "Float32": kindF32,
+		"Int8": kindI8, "Int16": kindI16, "UInt16": kindU16, "UInt32": kindU32, "UInt64": kindU64, "Bool": kindBool,
+	}
 	for _, c := range []struct {
 		name string
 		et   any
